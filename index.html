@@ -635,7 +635,7 @@
           lastSyncAt: ''
         },
         authConfig: {
-          googleClientId: ''
+          googleClientId: '891968048685-ut06rpjjq7crt8vf71h1ctk66i8buo7a.apps.googleusercontent.com'
         },
         currentUser: null,
         accessList: []
@@ -1553,7 +1553,13 @@
         const btnWrap = document.getElementById('google-signin-btn');
         const missingNote = document.getElementById('google-client-missing-note');
         if (!btnWrap) return;
-        if (clientId && window.google && window.google.accounts && window.google.accounts.id) {
+        if (!clientId) {
+          btnWrap.innerHTML = '';
+          missingNote.textContent = 'Chưa cấu hình Google OAuth Client ID. Chủ sở hữu có thể đăng nhập bằng mục kiểm thử bên dưới để vào cấu hình.';
+          missingNote.classList.remove('hidden');
+          return;
+        }
+        if (window.google && window.google.accounts && window.google.accounts.id) {
           missingNote.classList.add('hidden');
           btnWrap.innerHTML = '';
           window.google.accounts.id.initialize({
@@ -1572,7 +1578,13 @@
           window.google.accounts.id.renderButton(btnWrap, { theme: 'outline', size: 'large', width: 280, text: 'signin_with' });
         } else {
           btnWrap.innerHTML = '';
+          missingNote.textContent = 'Đang tải nút Đăng nhập Google... (nếu mở trên GitHub Pages, nút sẽ tự hiện sau 1 giây).';
           missingNote.classList.remove('hidden');
+          setTimeout(function () {
+            if (window.google && window.google.accounts && !isUserAuthorized(state.currentUser && state.currentUser.email, state.accessList)) {
+              initGoogleSignInButton();
+            }
+          }, 800);
         }
       }
 
