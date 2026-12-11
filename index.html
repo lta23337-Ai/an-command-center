@@ -67,10 +67,15 @@
         <div id="mobile-subtitle" class="text-[11px] text-slate-400">Tổng quan</div>
       </div>
     </div>
-    <button id="mobile-add-app-btn" type="button" class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-lg transition">
-      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-      <span>App con</span>
-    </button>
+    <div class="flex items-center gap-1.5">
+      <button id="mobile-sync-btn" type="button" title="Đồng bộ ngay" class="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-medium px-2.5 py-1.5 rounded-lg transition">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+      </button>
+      <button id="mobile-add-app-btn" type="button" class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-lg transition">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>App con</span>
+      </button>
+    </div>
   </header>
 
   <!-- Sidebar Overlay (Mobile/Tablet) -->
@@ -163,6 +168,11 @@
         <p id="page-subtitle" class="text-xs text-slate-500 mt-0.5">Theo dõi toàn bộ hoạt động, nhân sự và vật tư từ một màn hình.</p>
       </div>
       <div class="flex items-center gap-2.5">
+        <button id="topbar-sync-btn" type="button" title="Nhấn để đồng bộ dữ liệu mới nhất từ Google Sheets" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition">
+          <span id="topbar-sync-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="topbar-sync-label">Sẵn sàng</span>
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-slate-500"></i>
+        </button>
         <button id="topbar-weekly-report-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
           <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
           <span>Báo cáo tuần</span>
@@ -659,6 +669,26 @@
         return [entry].concat(auditLogs || []).slice(0, 500);
       }
 
+      function parseVnDateTimeMs(ts) {
+        const m = String(ts || '').match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+        if (!m) return 0;
+        return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+      }
+
+      function mergeAuditLogs(localLogs, remoteLogs) {
+        const map = {};
+        const add = function (l) {
+          if (!l || (!l.timestamp && !l.summary)) return;
+          const sig = String(l.timestamp || '') + '|' + String(l.actorEmail || '') + '|' + String(l.action || '') + '|' + String(l.summary || '');
+          if (!map[sig]) map[sig] = l;
+        };
+        (localLogs || []).forEach(add);
+        (remoteLogs || []).forEach(add);
+        return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+          return parseVnDateTimeMs(b.timestamp) - parseVnDateTimeMs(a.timestamp);
+        }).slice(0, 500);
+      }
+
       function logActivity(moduleName, action, summary, details) {
         state.auditLogs = recordAuditLog(state.auditLogs, state.currentUser, moduleName, action, summary, details);
         saveState();
@@ -666,21 +696,24 @@
       }
 
       function buildGoogleSheetsPayload(registry, records, sheetsConfig) {
+        const wd = (typeof state !== 'undefined' && state.waterData) ? state.waterData : { units: [], bottles: [], orders: [], stockLogs: [] };
+        const standardModules = registry.filter(function (app) { return !app.isWaterApp; }).map(function (app) {
+          return {
+            id: app.id,
+            sheetName: app.name,
+            headers: app.fields.map(function (f) { return f.label; }),
+            keys: app.fields.map(function (f) { return f.key; }),
+            rows: (records[app.id] || []).map(function (row) {
+              return app.fields.map(function (f) { return row[f.key] !== undefined && row[f.key] !== null ? row[f.key] : ''; });
+            })
+          };
+        });
+        const customApps = registry.filter(function (app) { return !app.isCore; });
         return {
           action: 'sync_all',
           timestamp: new Date().toISOString(),
           spreadsheetId: (sheetsConfig && sheetsConfig.spreadsheetId) || '',
-          modules: registry.map(function (app) {
-            return {
-              id: app.id,
-              sheetName: app.name,
-              headers: app.fields.map(function (f) { return f.label; }),
-              keys: app.fields.map(function (f) { return f.key; }),
-              rows: (records[app.id] || []).map(function (row) {
-                return app.fields.map(function (f) { return row[f.key] !== undefined && row[f.key] !== null ? row[f.key] : ''; });
-              })
-            };
-          }).concat([{
+          modules: standardModules.concat([{
             id: '__access__',
             sheetName: 'Phân quyền',
             headers: ['Email', 'Họ tên', 'Cho phép', 'Ứng dụng con được phép'],
@@ -698,6 +731,46 @@
             rows: (state.auditLogs || []).slice(0, 200).map(function (l) {
               return [l.timestamp, l.actorEmail, l.actorName, l.moduleName, l.action, l.summary, l.details];
             })
+          }, {
+            id: '__water_orders__',
+            sheetName: 'QL Nước - Đơn giao',
+            headers: ['ID', 'Mã đơn', 'Ngày', 'ID Đơn vị', 'Đơn vị', 'ID Loại bình', 'Loại bình', 'SL Giao', 'Vỏ Thu', 'Đơn giá', 'Thành tiền', 'Thanh toán', 'Nhân viên', 'Ghi chú'],
+            keys: ['id', 'code', 'date', 'unitId', 'unitName', 'bottleId', 'bottleName', 'deliveredQty', 'returnedShells', 'unitPrice', 'totalAmount', 'paymentMethod', 'staff', 'note'],
+            rows: (wd.orders || []).map(function (o) {
+              return [o.id, o.code, o.date, o.unitId, o.unitName, o.bottleId, o.bottleName, o.deliveredQty, o.returnedShells, o.unitPrice, o.totalAmount, o.paymentMethod, o.staff || '', o.note || ''];
+            })
+          }, {
+            id: '__water_units__',
+            sheetName: 'QL Nước - Đơn vị',
+            headers: ['ID', 'Tên đơn vị', 'Cơ quan/Nhóm', 'Giá ưu đãi', 'Liên hệ', 'SĐT', 'Địa chỉ', 'Công nợ', 'Vỏ đang giữ'],
+            keys: ['id', 'name', 'category', 'price', 'contact', 'phone', 'address', 'debt', 'shellsHeld'],
+            rows: (wd.units || []).map(function (u) {
+              return [u.id, u.name, u.category || '', u.price || 0, u.contact || '', u.phone || '', u.address || '', u.debt || 0, u.shellsHeld || 0];
+            })
+          }, {
+            id: '__water_bottles__',
+            sheetName: 'QL Nước - Loại bình',
+            headers: ['ID', 'Tên loại bình', 'Giá mặc định', 'Tồn bình đầy', 'Vỏ rỗng kho'],
+            keys: ['id', 'name', 'defaultPrice', 'fullStock', 'emptyStock'],
+            rows: (wd.bottles || []).map(function (b) {
+              return [b.id, b.name, b.defaultPrice || 0, b.fullStock || 0, b.emptyStock || 0];
+            })
+          }, {
+            id: '__water_logs__',
+            sheetName: 'QL Nước - Nhật ký kho',
+            headers: ['ID', 'Thời gian', 'Loại bình', 'Nghiệp vụ', 'Số lượng', 'Ghi chú'],
+            keys: ['id', 'time', 'bottleName', 'actionLabel', 'qty', 'note'],
+            rows: (wd.stockLogs || []).map(function (l) {
+              return [l.id, l.time, l.bottleName, l.actionLabel, l.qty || 0, l.note || ''];
+            })
+          }, {
+            id: '__registry__',
+            sheetName: 'Cấu hình App con',
+            headers: ['ID', 'Tên ứng dụng', 'Mô tả', 'Màu nhãn', 'Kích hoạt', 'Cấu trúc trường (JSON)'],
+            keys: ['id', 'name', 'description', 'badgeColor', 'enabled', 'fieldsJson'],
+            rows: customApps.map(function (a) {
+              return [a.id, a.name, a.description || '', a.badgeColor || 'slate', a.enabled !== false ? 'Có' : 'Không', JSON.stringify(a.fields || [])];
+            })
           }])
         };
       }
@@ -707,8 +780,35 @@
           throw new Error((payload && payload.error) || 'Phản hồi từ Google Sheets không hợp lệ.');
         }
         const nextRecords = {};
+        let effectiveRegistry = registry.slice();
+        const regMod = payload.modules.find(function (m) { return m.id === '__registry__' || m.sheetName === 'Cấu hình App con'; });
+        if (regMod && Array.isArray(regMod.rows)) {
+          const customApps = [];
+          regMod.rows.forEach(function (r) {
+            const id = String(r[0] || '').trim();
+            const name = String(r[1] || '').trim();
+            if (!id || !name) return;
+            let fields = [];
+            try { fields = JSON.parse(String(r[5] || '[]')); } catch (e) { fields = []; }
+            if (!Array.isArray(fields) || fields.length === 0) return;
+            const appDef = {
+              id: id,
+              name: name,
+              description: String(r[2] || ''),
+              badgeColor: String(r[3] || 'slate'),
+              isCore: false,
+              enabled: String(r[4] || 'Có').trim().toLowerCase() !== 'không',
+              fields: fields
+            };
+            customApps.push(appDef);
+            if (!effectiveRegistry.some(function (a) { return a.id === id; })) {
+              effectiveRegistry.push(appDef);
+            }
+          });
+          nextRecords.__customRegistry__ = customApps;
+        }
         payload.modules.forEach(function (mod) {
-          const app = registry.find(function (a) { return a.id === mod.id || a.name === mod.sheetName; });
+          const app = effectiveRegistry.find(function (a) { return !a.isWaterApp && (a.id === mod.id || a.name === mod.sheetName); });
           if (!app || !Array.isArray(mod.rows)) return;
           nextRecords[app.id] = mod.rows.map(function (rowArr, idx) {
             const obj = { id: 'gs-' + app.id + '-' + Date.now() + '-' + idx };
@@ -750,6 +850,64 @@
               details: String(r[6] || '')
             };
           });
+        }
+        const wOrdersMod = payload.modules.find(function (m) { return m.id === '__water_orders__' || m.sheetName === 'QL Nước - Đơn giao'; });
+        const wUnitsMod = payload.modules.find(function (m) { return m.id === '__water_units__' || m.sheetName === 'QL Nước - Đơn vị'; });
+        const wBottlesMod = payload.modules.find(function (m) { return m.id === '__water_bottles__' || m.sheetName === 'QL Nước - Loại bình'; });
+        const wLogsMod = payload.modules.find(function (m) { return m.id === '__water_logs__' || m.sheetName === 'QL Nước - Nhật ký kho'; });
+        if (wOrdersMod || wUnitsMod || wBottlesMod || wLogsMod) {
+          nextRecords.__waterData__ = {
+            orders: wOrdersMod && Array.isArray(wOrdersMod.rows) ? wOrdersMod.rows.map(function (r, idx) {
+              return {
+                id: String(r[0] || ('wo-' + idx)),
+                code: String(r[1] || ''),
+                date: String(r[2] || '').slice(0, 10),
+                unitId: String(r[3] || ''),
+                unitName: String(r[4] || ''),
+                bottleId: String(r[5] || ''),
+                bottleName: String(r[6] || ''),
+                deliveredQty: Number(r[7]) || 0,
+                returnedShells: Number(r[8]) || 0,
+                unitPrice: Number(r[9]) || 0,
+                totalAmount: Number(r[10]) || 0,
+                paymentMethod: String(r[11] || 'Tiền mặt'),
+                staff: String(r[12] || ''),
+                note: String(r[13] || '')
+              };
+            }) : null,
+            units: wUnitsMod && Array.isArray(wUnitsMod.rows) ? wUnitsMod.rows.map(function (r, idx) {
+              return {
+                id: String(r[0] || ('wu-' + idx)),
+                name: String(r[1] || ''),
+                category: String(r[2] || ''),
+                price: Number(r[3]) || 0,
+                contact: String(r[4] || ''),
+                phone: String(r[5] || ''),
+                address: String(r[6] || ''),
+                debt: Number(r[7]) || 0,
+                shellsHeld: Number(r[8]) || 0
+              };
+            }) : null,
+            bottles: wBottlesMod && Array.isArray(wBottlesMod.rows) ? wBottlesMod.rows.map(function (r, idx) {
+              return {
+                id: String(r[0] || ('wb-' + idx)),
+                name: String(r[1] || ''),
+                defaultPrice: Number(r[2]) || 0,
+                fullStock: Number(r[3]) || 0,
+                emptyStock: Number(r[4]) || 0
+              };
+            }) : null,
+            stockLogs: wLogsMod && Array.isArray(wLogsMod.rows) ? wLogsMod.rows.map(function (r, idx) {
+              return {
+                id: String(r[0] || ('wl-' + idx)),
+                time: String(r[1] || ''),
+                bottleName: String(r[2] || ''),
+                actionLabel: String(r[3] || ''),
+                qty: Number(r[4]) || 0,
+                note: String(r[5] || '')
+              };
+            }) : null
+          };
         }
         return nextRecords;
       }
@@ -1900,6 +2058,7 @@
           saveState();
           closeModal();
           render();
+          logActivity('Quản lý Nước 20L', isEdit ? 'Sửa loại bình' : 'Thêm loại bình', String(fd.get('name')).trim(), 'Giá: ' + fd.get('defaultPrice'));
           showToast(isEdit ? 'Đã cập nhật loại bình.' : 'Đã thêm loại bình mới.');
         });
       }
@@ -2321,6 +2480,7 @@
             saveState();
             closeModal();
             render();
+            logActivity('Hệ thống', 'Tạo ứng dụng con', created.name, 'Số trường: ' + created.fields.length);
             showToast('Đã tạo ứng dụng con "' + created.name + '"');
           } catch (err) {
             showToast(err.message, 'error');
@@ -2494,13 +2654,46 @@
       }
 
       // --- Main Render & Event Binding ---
+      const syncRuntime = { isPushing: false, isPulling: false, pendingPush: false, lastPullAtMs: 0, status: 'idle', label: 'Sẵn sàng' };
+
+      function updateSyncBadge(status, customLabel) {
+        if (status) syncRuntime.status = status;
+        if (customLabel) syncRuntime.label = customLabel;
+        const dot = document.getElementById('topbar-sync-dot');
+        const lbl = document.getElementById('topbar-sync-label');
+        const side = document.getElementById('sync-indicator');
+        const colorDot = syncRuntime.status === 'syncing' ? 'bg-amber-400 animate-pulse' : (syncRuntime.status === 'error' ? 'bg-rose-500' : 'bg-emerald-500');
+        const text = syncRuntime.label || (state.sheetsConfig && state.sheetsConfig.lastSyncAt ? 'Đã đồng bộ' : 'Sẵn sàng');
+        if (dot) dot.className = 'w-2 h-2 rounded-full ' + colorDot;
+        if (lbl) lbl.textContent = text;
+        if (side) {
+          const sideTextCls = syncRuntime.status === 'syncing' ? 'text-amber-300' : (syncRuntime.status === 'error' ? 'text-rose-400' : 'text-emerald-400');
+          side.className = 'inline-flex items-center gap-1.5 ' + sideTextCls;
+          side.innerHTML = '<span class="w-2 h-2 rounded-full ' + colorDot + '"></span> ' + escapeHtml(text);
+        }
+      }
+
+      function isUserActivelyEditing() {
+        const mb = document.getElementById('modal-backdrop');
+        if (mb && !mb.classList.contains('hidden')) return true;
+        const ae = document.activeElement;
+        if (ae && ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(ae.tagName) !== -1) return true;
+        return false;
+      }
+
       async function pushToGoogleSheets(silent) {
         const url = (state.sheetsConfig && state.sheetsConfig.webAppUrl) || '';
-        const sheetId = (state.sheetsConfig && state.sheetsConfig.spreadsheetId) || '';
         if (!url || url.indexOf('https://') !== 0) {
           if (!silent) showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
           return false;
         }
+        if (syncRuntime.isPushing) {
+          syncRuntime.pendingPush = true;
+          return true;
+        }
+        syncRuntime.isPushing = true;
+        syncRuntime.pendingPush = false;
+        updateSyncBadge('syncing', 'Đang đồng bộ...');
         const payload = buildGoogleSheetsPayload(state.registry, state.records, state.sheetsConfig);
         try {
           const res = await fetch(url, {
@@ -2509,14 +2702,21 @@
             body: JSON.stringify(payload)
           });
           if (!res.ok) throw new Error('HTTP ' + res.status);
+          const nowTime = new Date().toLocaleTimeString('vi-VN');
           state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
           saveState();
-          if (!silent) {
+          syncRuntime.isPushing = false;
+          updateSyncBadge('synced', 'Đã đồng bộ ' + nowTime);
+          if (syncRuntime.pendingPush) {
+            pushToGoogleSheets(true);
+          } else if (!silent) {
             render();
             showToast('Đã đồng bộ dữ liệu lên Google Sheets.');
           }
           return true;
         } catch (err) {
+          syncRuntime.isPushing = false;
+          updateSyncBadge('error', 'Lỗi đồng bộ');
           if (!silent) showToast('Không thể đẩy dữ liệu lên Google Sheets: ' + err.message, 'error');
           return false;
         }
@@ -2529,29 +2729,56 @@
           if (!silent) showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
           return false;
         }
+        if (syncRuntime.isPushing || syncRuntime.pendingPush || syncRuntime.isPulling) {
+          return false;
+        }
+        syncRuntime.isPulling = true;
+        updateSyncBadge('syncing', 'Đang tải...');
         try {
-          const targetUrl = sheetId ? url + (url.indexOf('?') !== -1 ? '&' : '?') + 'spreadsheetId=' + encodeURIComponent(sheetId) : url;
+          const targetUrl = sheetId ? url + (url.indexOf('?') !== -1 ? '&' : '?') + 'spreadsheetId=' + encodeURIComponent(sheetId) + '&_t=' + Date.now() : url;
           const res = await fetch(targetUrl, { method: 'GET' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
           const nextRecords = parseSheetsPullPayload(state.registry, data);
+          if (Array.isArray(nextRecords.__customRegistry__)) {
+            const coreApps = state.registry.filter(function (a) { return a.isCore; });
+            state.registry = coreApps.concat(nextRecords.__customRegistry__);
+            delete nextRecords.__customRegistry__;
+          }
+          if (nextRecords.__waterData__) {
+            const wd = nextRecords.__waterData__;
+            if (Array.isArray(wd.orders)) state.waterData.orders = wd.orders;
+            if (Array.isArray(wd.units)) state.waterData.units = wd.units;
+            if (Array.isArray(wd.bottles)) state.waterData.bottles = wd.bottles;
+            if (Array.isArray(wd.stockLogs)) state.waterData.stockLogs = wd.stockLogs;
+            delete nextRecords.__waterData__;
+          }
           if (Array.isArray(nextRecords.__accessList__)) {
             state.accessList = nextRecords.__accessList__;
             delete nextRecords.__accessList__;
           }
           if (Array.isArray(nextRecords.__auditLogs__)) {
-            state.auditLogs = nextRecords.__auditLogs__;
+            state.auditLogs = mergeAuditLogs(state.auditLogs, nextRecords.__auditLogs__);
             delete nextRecords.__auditLogs__;
           }
           Object.keys(nextRecords).forEach(function (appId) {
             state.records[appId] = nextRecords[appId];
           });
+          const nowTime = new Date().toLocaleTimeString('vi-VN');
           state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
+          syncRuntime.lastPullAtMs = Date.now();
           saveState();
-          render();
-          if (!silent) showToast('Đã kéo dữ liệu mới nhất từ Google Sheets.');
+          syncRuntime.isPulling = false;
+          updateSyncBadge('synced', 'Đã đồng bộ ' + nowTime);
+          if (!silent || !isUserActivelyEditing()) {
+            render();
+            updateSyncBadge('synced', 'Đã đồng bộ ' + nowTime);
+          }
+          if (!silent) showToast('Đã đồng bộ dữ liệu mới nhất từ Google Sheets.');
           return true;
         } catch (err) {
+          syncRuntime.isPulling = false;
+          updateSyncBadge('error', 'Lỗi đồng bộ');
           if (!silent) showToast('Không thể kéo dữ liệu từ Google Sheets: ' + err.message, 'error');
           return false;
         }
@@ -2739,8 +2966,9 @@
               btn.addEventListener('click', function () {
                 const uid = btn.getAttribute('data-water-del-unit');
                 openConfirmModal('Xóa đơn vị', 'Xóa đơn vị này khỏi danh sách?', function () {
+                  const dUnit = state.waterData.units.find(function (u) { return u.id === uid; });
                   state.waterData.units = state.waterData.units.filter(function (u) { return u.id !== uid; });
-                  saveState(); render(); showToast('Đã xóa đơn vị.');
+                  saveState(); render(); if (dUnit) logActivity('Quản lý Nước 20L', 'Xóa đơn vị', dUnit.name, ''); showToast('Đã xóa đơn vị.');
                 });
               });
             });
@@ -2774,16 +3002,19 @@
               btn.addEventListener('click', function () {
                 const bid = btn.getAttribute('data-water-del-bottle');
                 openConfirmModal('Xóa loại bình', 'Ân chắc chắn muốn xóa loại bình này?', function () {
+                  const dBot = state.waterData.bottles.find(function (b) { return b.id === bid; });
                   state.waterData.bottles = state.waterData.bottles.filter(function (b) { return b.id !== bid; });
-                  saveState(); render(); showToast('Đã xóa loại bình.');
+                  saveState(); render(); if (dBot) logActivity('Quản lý Nước 20L', 'Xóa loại bình', dBot.name, ''); showToast('Đã xóa loại bình.');
                 });
               });
             });
             document.querySelectorAll('[data-water-del-log]').forEach(function (btn) {
               btn.addEventListener('click', function () {
                 const lid = btn.getAttribute('data-water-del-log');
+                const dLog = state.waterData.stockLogs.find(function (l) { return l.id === lid; });
                 state.waterData.stockLogs = state.waterData.stockLogs.filter(function (l) { return l.id !== lid; });
-                saveState(); render(); showToast('Đã xóa dòng nhật ký kho.');
+                saveState(); render(); if (dLog) logActivity('Quản lý Nước 20L', 'Xóa nhật ký kho', dLog.bottleName + ' (' + dLog.qty + ')', dLog.actionLabel);
+                showToast('Đã xóa dòng nhật ký kho.');
               });
             });
           } else {
@@ -3157,6 +3388,7 @@
             state.activeNav = 'dashboard';
             saveState();
             render();
+            logActivity('Hệ thống', 'Khôi phục JSON', 'Khôi phục toàn bộ dữ liệu từ file JSON', '');
             showToast('Đã khôi phục dữ liệu từ file JSON.');
           } catch (err) {
             showToast('File JSON không hợp lệ hoặc bị lỗi cấu trúc.', 'error');
@@ -3181,6 +3413,7 @@
           state.records[app.id] = rows.concat(state.records[app.id] || []);
           saveState();
           render();
+          logActivity(app.name, 'Nhập CSV', 'Nhập ' + rows.length + ' bản ghi từ CSV', '');
           showToast('Đã nhập ' + rows.length + ' bản ghi từ CSV.');
         };
         reader.readAsText(file, 'UTF-8');
@@ -3196,8 +3429,39 @@
       document.getElementById('auth-switch-btn').addEventListener('click', handleLogout);
       document.getElementById('sidebar-logout-btn').addEventListener('click', handleLogout);
 
+      const topSyncBtn = document.getElementById('topbar-sync-btn');
+      if (topSyncBtn) {
+        topSyncBtn.addEventListener('click', function () {
+          if (syncRuntime.pendingPush) pushToGoogleSheets(false);
+          else pullFromGoogleSheets(false);
+        });
+      }
+      const mobSyncBtn = document.getElementById('mobile-sync-btn');
+      if (mobSyncBtn) {
+        mobSyncBtn.addEventListener('click', function () {
+          if (syncRuntime.pendingPush) pushToGoogleSheets(false);
+          else pullFromGoogleSheets(false);
+        });
+      }
+
+      setInterval(function () {
+        if (state.currentUser && !document.hidden && !isUserActivelyEditing()) {
+          pullFromGoogleSheets(true);
+        }
+      }, 25000);
+
+      function triggerFocusSync() {
+        if (!state.currentUser || document.hidden) return;
+        if (Date.now() - syncRuntime.lastPullAtMs >= 5000) {
+          pullFromGoogleSheets(true);
+        }
+      }
+      document.addEventListener('visibilitychange', triggerFocusSync);
+      window.addEventListener('focus', triggerFocusSync);
+
       loadState();
       render();
+      updateSyncBadge('idle', state.sheetsConfig && state.sheetsConfig.lastSyncAt ? 'Đã đồng bộ' : 'Sẵn sàng');
       pullFromGoogleSheets(true);
     })();
   </script>
