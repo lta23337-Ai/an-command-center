@@ -963,11 +963,55 @@
         return result;
       }
 
+      function extractIsoDateOnly(val) {
+        if (!val || typeof val !== 'string') return '';
+        const s = val.trim();
+        if (/^\d{4}-\d{2}-\d{2}T.*Z$/.test(s)) {
+          const d = new Date(s);
+          if (!isNaN(d.getTime())) {
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          }
+        }
+        const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+        return m ? m[1] : s;
+      }
+
       function formatDateVN(isoDate) {
         if (!isoDate || typeof isoDate !== 'string') return '-';
-        const parts = isoDate.split('-');
+        const dateOnly = extractIsoDateOnly(isoDate);
+        const parts = dateOnly.split('-');
         if (parts.length !== 3) return isoDate;
         return parts[2] + '/' + parts[1] + '/' + parts[0];
+      }
+
+      function formatDueDateTimeVN(val) {
+        if (!val || typeof val !== 'string') return '-';
+        const s = val.trim();
+        const weekdays = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+        let y, m, d, hh = null, min = null;
+        if (/^\d{4}-\d{2}-\d{2}T.*Z$/.test(s)) {
+          const dt = new Date(s);
+          if (!isNaN(dt.getTime())) {
+            y = dt.getFullYear(); m = dt.getMonth() + 1; d = dt.getDate();
+            hh = dt.getHours(); min = dt.getMinutes();
+          }
+        } else {
+          const mFull = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?/);
+          if (mFull) {
+            y = Number(mFull[1]); m = Number(mFull[2]); d = Number(mFull[3]);
+            if (mFull[4] !== undefined && mFull[5] !== undefined) {
+              hh = Number(mFull[4]); min = Number(mFull[5]);
+            }
+          }
+        }
+        if (!y || !m || !d) return s;
+        const dtObj = new Date(y, m - 1, d);
+        const wd = weekdays[dtObj.getDay()] || '';
+        const datePart = String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0') + (wd ? ' ' + wd : '');
+        if (hh !== null && min !== null) {
+          return String(hh).padStart(2, '0') + '.' + String(min).padStart(2, '0') + ' - ' + datePart;
+        }
+        return datePart;
       }
 
       function getWeekRange(refDateStr) {
@@ -1000,12 +1044,14 @@
         const inventory = (records && records.inventory) || [];
 
         const tasksInWeek = tasks.filter(function (t) {
-          return t.dueDate && (!start || t.dueDate >= start) && (!end || t.dueDate <= end);
+          const dOnly = extractIsoDateOnly(t.dueDate);
+          return dOnly && (!start || dOnly >= start) && (!end || dOnly <= end);
         });
         const completedInWeek = tasksInWeek.filter(function (t) { return t.status === 'Hoàn thành'; });
         const inProgressInWeek = tasksInWeek.filter(function (t) { return t.status !== 'Hoàn thành'; });
         const overdueBeforeWeek = tasks.filter(function (t) {
-          return t.status !== 'Hoàn thành' && t.dueDate && start && t.dueDate < start;
+          const dOnly = extractIsoDateOnly(t.dueDate);
+          return t.status !== 'Hoàn thành' && dOnly && start && dOnly < start;
         });
 
         const activeStaff = staff.filter(function (st) { return st.status === 'Đang làm việc'; });
@@ -1045,10 +1091,10 @@
         lines.push('- Tổng việc trong tuần: ' + report.tasks.totalInWeek + ' (Hoàn thành: ' + report.tasks.completed.length + ' | Đang xử lý: ' + report.tasks.inProgress.length + ')');
         lines.push('- Việc tồn đọng/trễ hạn từ trước: ' + report.tasks.overdueBeforeWeek.length);
         report.tasks.inProgress.forEach(function (t) {
-          lines.push('  + [Đang xử lý] ' + t.title + ' - Phụ trách: ' + t.assignee + ' (Hạn: ' + formatDateVN(t.dueDate) + ', Trạng thái: ' + t.status + ')');
+          lines.push('  + [Đang xử lý] ' + t.title + ' - Phụ trách: ' + t.assignee + ' (Hạn: ' + formatDueDateTimeVN(t.dueDate) + ', Trạng thái: ' + t.status + ')');
         });
         report.tasks.overdueBeforeWeek.forEach(function (t) {
-          lines.push('  + [Trễ hạn] ' + t.title + ' - Phụ trách: ' + t.assignee + ' (Hạn: ' + formatDateVN(t.dueDate) + ', Trạng thái: ' + t.status + ')');
+          lines.push('  + [Trễ hạn] ' + t.title + ' - Phụ trách: ' + t.assignee + ' (Hạn: ' + formatDueDateTimeVN(t.dueDate) + ', Trạng thái: ' + t.status + ')');
         });
         lines.push('');
         lines.push('2. NHÂN SỰ');
@@ -1268,7 +1314,7 @@
         const today = new Date().toISOString().slice(0, 10);
 
         const openTasks = tasks.filter(function (t) { return t.status !== 'Hoàn thành'; });
-        const overdueTasks = openTasks.filter(function (t) { return t.dueDate && t.dueDate < today; });
+        const overdueTasks = openTasks.filter(function (t) { const d = extractIsoDateOnly(t.dueDate); return d && d < today; });
         const activeStaff = staff.filter(function (s) { return s.status === 'Đang làm việc'; });
         const lowStock = inventory.filter(function (i) { return Number(i.quantity) <= Number(i.minStock); });
         const enabledApps = getVisibleApps(state.currentUser && state.currentUser.email, state.registry, state.accessList);
@@ -1335,11 +1381,11 @@
                 ? '<p class="text-xs text-slate-400 py-4">Không có nhiệm vụ nào đang mở.</p>'
                 : '<div class="divide-y divide-slate-100">' +
                   openTasks.slice(0, 5).map(function (t) {
-                    const isOverdue = t.dueDate && t.dueDate < today;
+                    const dOnly = extractIsoDateOnly(t.dueDate); const isOverdue = dOnly && dOnly < today;
                     return '<div class="py-2.5 flex items-center justify-between gap-3">' +
                       '<div class="min-w-0">' +
                         '<div class="text-xs font-medium text-slate-900 truncate">' + escapeHtml(t.title) + '</div>' +
-                        '<div class="text-[11px] text-slate-500 mt-0.5">Phụ trách: ' + escapeHtml(t.assignee) + ' · Hạn: <span class="' + (isOverdue ? 'text-rose-600 font-semibold' : '') + '">' + escapeHtml(formatDateVN(t.dueDate)) + '</span></div>' +
+                        '<div class="text-[11px] text-slate-500 mt-0.5">Phụ trách: ' + escapeHtml(t.assignee) + ' · Hạn: <span class="' + (isOverdue ? 'text-rose-600 font-semibold' : '') + '">' + escapeHtml(formatDueDateTimeVN(t.dueDate)) + '</span></div>' +
                       '</div>' +
                       getStatusBadge(t.status) +
                     '</div>';
@@ -1453,9 +1499,11 @@
                         if (f.key === 'status' || f.key === 'priority') {
                           return '<td class="px-4 py-3 whitespace-nowrap">' + getStatusBadge(rawVal) + '</td>';
                         }
-                        if (f.type === 'date') {
-                          const isLate = f.key === 'dueDate' && app.id === 'tasks' && rawVal && rawVal < today && row.status !== 'Hoàn thành';
-                          return '<td class="px-4 py-3 whitespace-nowrap ' + (isLate ? 'text-rose-600 font-semibold' : 'text-slate-700') + '">' + escapeHtml(formatDateVN(rawVal)) + (isLate ? ' (Trễ)' : '') + '</td>';
+                        if (f.type === 'date' || f.type === 'datetime') {
+                          const dOnly = extractIsoDateOnly(rawVal);
+                          const isLate = f.key === 'dueDate' && app.id === 'tasks' && dOnly && dOnly < today && row.status !== 'Hoàn thành';
+                          const disp = (app.id === 'tasks' && f.key === 'dueDate') ? formatDueDateTimeVN(rawVal) : formatDateVN(rawVal);
+                          return '<td class="px-4 py-3 whitespace-nowrap ' + (isLate ? 'text-rose-600 font-semibold' : 'text-slate-700') + '">' + escapeHtml(disp) + (isLate ? ' (Trễ)' : '') + '</td>';
                         }
                         if (false) {
                           return '<td class="px-4 py-3 whitespace-nowrap text-rose-600 font-semibold">' + escapeHtml(rawVal) + ' (Trễ)</td>';
@@ -2490,10 +2538,57 @@
 
       function openRecordModal(app, existingRecord) {
         const isEdit = Boolean(existingRecord);
+        const staffList = (state.records && Array.isArray(state.records.staff)) ? state.records.staff : [];
+        const staffNames = [];
+        staffList.forEach(function (s) {
+          const n = String(s.fullName || '').trim();
+          if (n && staffNames.indexOf(n) === -1) staffNames.push(n);
+        });
+
         const html = '' +
           '<form id="record-form" class="space-y-3.5">' +
             app.fields.map(function (f) {
               const val = existingRecord ? existingRecord[f.key] : '';
+              if (app.id === 'tasks' && f.key === 'assignee') {
+                const curVal = String(val || '').trim();
+                const inStaff = curVal && staffNames.indexOf(curVal) !== -1;
+                const useCustom = Boolean(curVal && !inStaff);
+                return '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
+                  '<select id="task-assignee-select" name="assignee_select" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                    '<option value="">-- Chọn từ danh sách nhân sự --</option>' +
+                    staffList.map(function (s) {
+                      const n = String(s.fullName || '').trim();
+                      if (!n) return '';
+                      const label = s.role ? n + ' (' + s.role + ')' : n;
+                      return '<option value="' + escapeHtml(n) + '"' + (curVal === n ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+                    }).join('') +
+                    '<option value="__custom__"' + (useCustom || staffNames.length === 0 ? ' selected' : '') + '>Nhập tên khác...</option>' +
+                  '</select>' +
+                  '<input id="task-assignee-custom" name="assignee_custom" type="text" value="' + escapeHtml(useCustom ? curVal : '') + '" placeholder="Nhập tên người phụ trách..." class="' + (useCustom || staffNames.length === 0 ? '' : 'hidden ') + 'mt-2 w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+                '</div>';
+              }
+              if (app.id === 'tasks' && f.key === 'dueDate') {
+                const sVal = String(val || '').trim();
+                let dPart = extractIsoDateOnly(sVal);
+                let tPart = '';
+                if (/^\d{4}-\d{2}-\d{2}T.*Z$/.test(sVal)) {
+                  const dt = new Date(sVal);
+                  if (!isNaN(dt.getTime())) tPart = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+                } else {
+                  const tm = sVal.match(/[T\s](\d{2}:\d{2})/);
+                  if (tm) tPart = tm[1];
+                }
+                const initPreview = dPart ? formatDueDateTimeVN(tPart ? dPart + 'T' + tPart : dPart) : 'Chưa chọn';
+                return '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
+                  '<div class="grid grid-cols-2 gap-2">' +
+                    '<input id="task-due-date" name="dueDate_date" type="date" value="' + escapeHtml(dPart) + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500"' + (f.required ? ' required' : '') + ' />' +
+                    '<input id="task-due-time" name="dueDate_time" type="time" value="' + escapeHtml(tPart) + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+                  '</div>' +
+                  '<div id="task-due-preview" class="text-[11px] text-blue-600 mt-1">Hiển thị: ' + escapeHtml(initPreview) + '</div>' +
+                '</div>';
+              }
               if (f.type === 'select') {
                 return '<div>' +
                   '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
@@ -2515,16 +2610,59 @@
             '</div>' +
           '</form>';
         openModal((isEdit ? 'Chỉnh sửa — ' : 'Thêm mới — ') + app.name, html);
+        const asSel = document.getElementById('task-assignee-select');
+        const asCus = document.getElementById('task-assignee-custom');
+        if (asSel && asCus) {
+          asSel.addEventListener('change', function () {
+            if (asSel.value === '__custom__') {
+              asCus.classList.remove('hidden');
+              asCus.focus();
+            } else {
+              asCus.classList.add('hidden');
+            }
+          });
+        }
+        const dueD = document.getElementById('task-due-date');
+        const dueT = document.getElementById('task-due-time');
+        const duePrev = document.getElementById('task-due-preview');
+        function refreshDuePreview() {
+          if (!dueD || !duePrev) return;
+          const dVal = dueD.value;
+          const tVal = dueT ? dueT.value : '';
+          duePrev.textContent = 'Hiển thị: ' + (dVal ? formatDueDateTimeVN(tVal ? dVal + 'T' + tVal : dVal) : 'Chưa chọn');
+        }
+        if (dueD) dueD.addEventListener('input', refreshDuePreview);
+        if (dueT) dueT.addEventListener('input', refreshDuePreview);
         document.getElementById('cancel-record-btn').addEventListener('click', closeModal);
         document.getElementById('record-form').addEventListener('submit', function (e) {
           e.preventDefault();
           const fd = new FormData(e.target);
           const record = { id: isEdit ? existingRecord.id : 'rec-' + Date.now() };
+          let invalidMsg = '';
           app.fields.forEach(function (f) {
+            if (app.id === 'tasks' && f.key === 'assignee') {
+              const sel = String(fd.get('assignee_select') || '');
+              const cus = String(fd.get('assignee_custom') || '').trim();
+              const finalAssignee = sel === '__custom__' ? cus : sel;
+              if (f.required && !finalAssignee) invalidMsg = 'Vui lòng chọn hoặc nhập người phụ trách.';
+              record[f.key] = finalAssignee;
+              return;
+            }
+            if (app.id === 'tasks' && f.key === 'dueDate') {
+              const dVal = String(fd.get('dueDate_date') || '').trim();
+              const tVal = String(fd.get('dueDate_time') || '').trim();
+              if (f.required && !dVal) invalidMsg = 'Vui lòng chọn ngày đến hạn.';
+              record[f.key] = dVal ? (tVal ? dVal + 'T' + tVal : dVal) : '';
+              return;
+            }
             let v = fd.get(f.key);
             if (f.type === 'number') v = Number(v) || 0;
             record[f.key] = v;
           });
+          if (invalidMsg) {
+            showToast(invalidMsg, 'error');
+            return;
+          }
           const list = state.records[app.id] || [];
           if (isEdit) {
             state.records[app.id] = list.map(function (r) { return r.id === existingRecord.id ? record : r; });
