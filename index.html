@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>App Tổng Điều Hành — Ân</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col lg:flex-row overflow-x-hidden">
+
+  <!-- Mobile Header -->
+  <header class="lg:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-sm">
+    <div class="flex items-center gap-2.5">
+      <button id="mobile-menu-btn" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 focus:outline-none" aria-label="Mở menu">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+      <div>
+        <div class="font-semibold text-sm leading-tight">App Tổng Điều Hành</div>
+        <div id="mobile-subtitle" class="text-[11px] text-slate-400">Tổng quan</div>
+      </div>
+    </div>
+    <button id="mobile-add-app-btn" type="button" class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-lg transition">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      <span>App con</span>
+    </button>
+  </header>
+
+  <!-- Sidebar Overlay (Mobile/Tablet) -->
+  <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-72 lg:w-64 bg-slate-900 text-slate-100 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out shrink-0">
+    <div class="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
+      <div>
+        <div class="text-base font-bold tracking-tight text-white">App Tổng — Ân</div>
+        <div class="text-xs text-slate-400 mt-0.5">Hệ thống điều hành cá nhân</div>
+      </div>
+      <button id="close-sidebar-btn" type="button" class="lg:hidden p-1 rounded hover:bg-slate-800 text-slate-400" aria-label="Đóng menu">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <div class="p-3 flex-1 overflow-y-auto custom-scrollbar space-y-5">
+      <div>
+        <div class="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Điều hành chung</div>
+        <nav class="space-y-1">
+          <button type="button" data-nav="dashboard" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left">
+            <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Tổng quan</span>
+          </button>
+          <button id="sidebar-weekly-report-btn" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left text-slate-300 hover:bg-slate-800 hover:text-white">
+            <i data-lucide="file-text" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Xuất báo cáo tuần</span>
+          </button>
+        </nav>
+      </div>
+
+      <div>
+        <div class="px-3 mb-1.5 flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ứng dụng con</span>
+          <button id="sidebar-add-app-btn" type="button" class="text-xs text-blue-400 hover:text-blue-300 font-medium inline-flex items-center gap-0.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm
+          </button>
+        </div>
+        <nav id="subapp-nav-list" class="space-y-1"></nav>
+      </div>
+
+      <div>
+        <div class="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Dữ liệu & Kết nối</div>
+        <nav class="space-y-1">
+          <button type="button" data-nav="backup" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left">
+            <i data-lucide="database-backup" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Sao lưu / Khôi phục</span>
+          </button>
+          <button type="button" data-nav="sheets" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left">
+            <i data-lucide="table-2" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Kết nối Google Sheets</span>
+          </button>
+          <button type="button" data-nav="registry" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Quản lý App con</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <div class="p-4 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between">
+      <span>Phiên bản Modular 1.0</span>
+      <span id="sync-indicator" class="inline-flex items-center gap-1.5 text-emerald-400">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Sẵn sàng
+      </span>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="flex-1 min-w-0 flex flex-col">
+    <!-- Desktop Topbar -->
+    <div class="hidden lg:flex bg-white border-b border-slate-200 px-6 py-4 items-center justify-between sticky top-0 z-20">
+      <div>
+        <h1 id="page-title" class="text-lg font-bold text-slate-900">Tổng quan điều hành</h1>
+        <p id="page-subtitle" class="text-xs text-slate-500 mt-0.5">Theo dõi toàn bộ hoạt động, nhân sự và vật tư từ một màn hình.</p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button id="topbar-weekly-report-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
+          <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+          <span>Báo cáo tuần</span>
+        </button>
+        <button id="topbar-export-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Xuất sao lưu JSON</span>
+        </button>
+        <button id="topbar-add-app-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-sm">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>Thêm ứng dụng con</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Dynamic View Container -->
+    <div id="main-view" class="p-4 sm:p-6 flex-1 max-w-7xl w-full mx-auto space-y-6"></div>
+  </main>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Modal Backdrop -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div id="modal-panel" class="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 id="modal-title" class="text-base font-semibold text-slate-900">Tiêu đề</h2>
+        <button id="modal-close-btn" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto custom-scrollbar flex-1"></div>
+    </div>
+  </div>
+
+  <!-- Hidden file inputs for import -->
+  <input id="import-json-input" type="file" accept=".json,application/json" class="hidden" />
+  <input id="import-csv-input" type="file" accept=".csv,text/csv" class="hidden" />
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'an_command_center_v1';
+
+      function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function createDefaultRegistry() {
+        return [
+          {
+            id: 'tasks',
+            name: 'Điều hành nhiệm vụ',
+            description: 'Phân công công việc, theo dõi hạn chót và tiến độ hoàn thành.',
+            badgeColor: 'blue',
+            isCore: true,
+            enabled: true,
+            fields: [
+              { key: 'title', label: 'Tên công việc', type: 'text', required: true },
+              { key: 'assignee', label: 'Người phụ trách', type: 'text', required: true },
+              { key: 'priority', label: 'Ưu tiên', type: 'select', options: ['Cao', 'Trung bình', 'Thấp'], required: true },
+              { key: 'dueDate', label: 'Hạn chót', type: 'date', required: true },
+              { key: 'status', label: 'Trạng thái', type: 'select', options: ['Chờ xử lý', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'], required: true }
+            ]
+          },
+          {
+            id: 'staff',
+            name: 'Quản lý nhân sự',
+            description: 'Theo dõi hồ sơ nhân sự nội bộ, vai trò và đánh giá.',
+            badgeColor: 'emerald',
+            isCore: true,
+            enabled: true,
+            fields: [
+              { key: 'fullName', label: 'Họ và tên', type: 'text', required: true },
+              { key: 'role', label: 'Vai trò / Bộ phận', type: 'text', required: true },
+              { key: 'contact', label: 'Liên hệ (SĐT/Zalo)', type: 'text', required: false },
+              { key: 'status', label: 'Trạng thái', type: 'select', options: ['Đang làm việc', 'Cộng tác viên', 'Tạm nghỉ'], required: true },
+              { key: 'note', label: 'Ghi chú đánh giá', type: 'text', required: false }
+            ]
+          },
+          {
+            id: 'inventory',
+            name: 'Quản lý vật chất & Kho',
+            description: 'Kiểm soát xuất nhập tồn kho và cảnh báo mức tồn tối thiểu.',
+            badgeColor: 'amber',
+            isCore: true,
+            enabled: true,
+            fields: [
+              { key: 'sku', label: 'Mã vật tư', type: 'text', required: true },
+              { key: 'itemName', label: 'Tên vật tư', type: 'text', required: true },
+              { key: 'unit', label: 'Đơn vị', type: 'text', required: true },
+              { key: 'quantity', label: 'Tồn hiện tại', type: 'number', required: true },
+              { key: 'minStock', label: 'Mức tối thiểu', type: 'number', required: true },
+              { key: 'note', label: 'Ghi chú', type: 'text', required: false }
+            ]
+          }
+        ];
+      }
+
+      function createSampleRecords() {
+        return {
+          tasks: [
+            { id: 't-1', title: 'Tổng hợp báo cáo vận hành tuần', assignee: 'Minh Anh', priority: 'Cao', dueDate: '2026-12-12', status: 'Đang làm' },
+            { id: 't-2', title: 'Kiểm kê định kỳ vật tư kho B', assignee: 'Quốc Bảo', priority: 'Trung bình', dueDate: '2026-12-10', status: 'Chờ duyệt' },
+            { id: 't-3', title: 'Chuẩn hóa quy trình bàn giao đối tác', assignee: 'Ân', priority: 'Cao', dueDate: '2026-12-15', status: 'Chờ xử lý' }
+          ],
+          staff: [
+            { id: 's-1', fullName: 'Minh Anh', role: 'Điều phối vận hành', contact: '0901 234 567', status: 'Đang làm việc', note: 'Phản hồi nhanh, đúng hạn' },
+            { id: 's-2', fullName: 'Quốc Bảo', role: 'Phụ trách kho & vật tư', contact: '0908 765 432', status: 'Đang làm việc', note: 'Cẩn thận số liệu xuất nhập' },
+            { id: 's-3', fullName: 'Thảo Vy', role: 'Hỗ trợ hành chính', contact: '0912 345 678', status: 'Cộng tác viên', note: 'Hỗ trợ theo dự án' }
+          ],
+          inventory: [
+            { id: 'i-1', sku: 'VT-001', itemName: 'Thùng đóng gói loại lớn', unit: 'Cái', quantity: 120, minStock: 50, note: 'Kho chính' },
+            { id: 'i-2', sku: 'VT-002', itemName: 'Tem nhãn mã vạch', unit: 'Cuộn', quantity: 6, minStock: 10, note: 'Cần đặt bổ sung' },
+            { id: 'i-3', sku: 'VT-003', itemName: 'Băng keo niêm phong', unit: 'Cuộn', quantity: 35, minStock: 20, note: 'Đủ dùng 3 tuần' }
+          ]
+        };
+      }
+
+      function registerSubApp(registry, newApp) {
+        if (!newApp || !newApp.name || !newApp.name.trim()) {
+          throw new Error('Tên ứng dụng con không được để trống');
+        }
+        if (!Array.isArray(newApp.fields) || newApp.fields.length === 0) {
+          throw new Error('Ứng dụng con phải có ít nhất 1 trường dữ liệu');
+        }
+        const slugBase = newApp.name
+          .toLowerCase()
+          .replace(/đ/g, 'd')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'app';
+        let id = slugBase;
+        let counter = 1;
+        while (registry.some(function (a) { return a.id === id; })) {
+          id = slugBase + '-' + (counter++);
+        }
+        const app = {
+          id: id,
+          name: newApp.name.trim(),
+          description: (newApp.description || '').trim(),
+          badgeColor: newApp.badgeColor || 'slate',
+          isCore: false,
+          enabled: true,
+          fields: newApp.fields.map(function (f, idx) {
+            return {
+              key: f.key || 'field_' + (idx + 1),
+              label: String(f.label || 'Trường ' + (idx + 1)).trim(),
+              type: ['text', 'number', 'date', 'select'].indexOf(f.type) !== -1 ? f.type : 'text',
+              options: Array.isArray(f.options) ? f.options : [],
+              required: Boolean(f.required)
+            };
+          })
+        };
+        return registry.concat([app]);
+      }
+
+      function adjustInventoryQuantity(records, itemId, delta) {
+        return records.map(function (item) {
+          if (item.id !== itemId) return item;
+          const current = Number(item.quantity) || 0;
+          const next = Math.max(0, current + Number(delta));
+          return Object.assign({}, item, { quantity: next });
+        });
+      }
+
+      function validateBackupPayload(payload) {
+        if (!payload || typeof payload !== 'object') {
+          return { valid: false, error: 'Dữ liệu sao lưu không phải định dạng JSON hợp lệ.' };
+        }
+        if (!Array.isArray(payload.registry) || payload.registry.length === 0) {
+          return { valid: false, error: 'Thiếu danh sách ứng dụng con (registry).' };
+        }
+        if (!payload.records || typeof payload.records !== 'object' || Array.isArray(payload.records)) {
+          return { valid: false, error: 'Thiếu dữ liệu bản ghi (records).' };
+        }
+        for (let i = 0; i < payload.registry.length; i++) {
+          const app = payload.registry[i];
+          if (!app.id || !app.name || !Array.isArray(app.fields)) {
+            return { valid: false, error: 'Cấu hình ứng dụng "' + (app.name || 'không rõ') + '" không hợp lệ.' };
+          }
+        }
+        return { valid: true };
+      }
+
+      function buildGoogleSheetsPayload(registry, records, sheetsConfig) {
+        return {
+          action: 'sync_all',
+          timestamp: new Date().toISOString(),
+          spreadsheetId: (sheetsConfig && sheetsConfig.spreadsheetId) || '',
+          modules: registry.map(function (app) {
+            return {
+              id: app.id,
+              sheetName: app.name,
+              headers: app.fields.map(function (f) { return f.label; }),
+              keys: app.fields.map(function (f) { return f.key; }),
+              rows: (records[app.id] || []).map(function (row) {
+                return app.fields.map(function (f) { return row[f.key] !== undefined && row[f.key] !== null ? row[f.key] : ''; });
+              })
+            };
+          })
+        };
+      }
+
+      function toCsvString(fields, rows) {
+        const esc = function (v) {
+          const s = String(v === null || v === undefined ? '' : v);
+          return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        };
+        const headerLine = fields.map(function (f) { return esc(f.label); }).join(',');
+        const dataLines = rows.map(function (r) {
+          return fields.map(function (f) { return esc(r[f.key]); }).join(',');
+        });
+        return '\uFEFF' + [headerLine].concat(dataLines).join('\r\n');
+      }
+
+      function parseCsvRows(csvText, fields) {
+        const lines = csvText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+        if (lines.length < 2) return [];
+        const splitCsvLine = function (line) {
+          const out = [];
+          let cur = '';
+          let inQuotes = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (inQuotes) {
+              if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+              else if (ch === '"') { inQuotes = false; }
+              else { cur += ch; }
+            } else {
+              if (ch === '"') { inQuotes = true; }
+              else if (ch === ',') { out.push(cur); cur = ''; }
+              else { cur += ch; }
+            }
+          }
+          out.push(cur);
+          return out;
+        };
+        const headers = splitCsvLine(lines[0]).map(function (h) { return h.trim(); });
+        const result = [];
+        for (let r = 1; r < lines.length; r++) {
+          const cols = splitCsvLine(lines[r]);
+          const obj = { id: 'imp-' + Date.now() + '-' + r };
+          fields.forEach(function (f, idx) {
+            const headerIdx = headers.indexOf(f.label);
+            const colIdx = headerIdx !== -1 ? headerIdx : idx;
+            let val = cols[colIdx] !== undefined ? cols[colIdx].trim() : '';
+            if (f.type === 'number') val = Number(val) || 0;
+            obj[f.key] = val;
+          });
+          result.push(obj);
+        }
+        return result;
+      }
+
+      function formatDateVN(isoDate) {
+        if (!isoDate || typeof isoDate !== 'string') return '-';
+        const parts = isoDate.split('-');
+        if (parts.length !== 3) return isoDate;
+        return parts[2] + '/' + parts[1] + '/' + parts[0];
+      }
+
+      function getWeekRange(refDateStr) {
+        const base = refDateStr ? new Date(refDateStr + 'T00:00:00') : new Date();
+        const day = base.getDay();
+        const diffToMon = day === 0 ? -6 : 1 - day;
+        const mon = new Date(base);
+        mon.setDate(base.getDate() + diffToMon);
+        const sun = new Date(mon);
+        sun.setDate(mon.getDate() + 6);
+        const toIso = function (d) {
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, '0');
+          const dd = String(d.getDate()).padStart(2, '0');
+          return y + '-' + m + '-' + dd;
+        };
+        return { start: toIso(mon), end: toIso(sun) };
+      }
+
+      function buildWeeklyReport(registry, records, weekStart, weekEnd) {
+        let start = weekStart || '';
+        let end = weekEnd || '';
+        if (start && end && start > end) {
+          const tmp = start;
+          start = end;
+          end = tmp;
+        }
+        const tasks = (records && records.tasks) || [];
+        const staff = (records && records.staff) || [];
+        const inventory = (records && records.inventory) || [];
+
+        const tasksInWeek = tasks.filter(function (t) {
+          return t.dueDate && (!start || t.dueDate >= start) && (!end || t.dueDate <= end);
+        });
+        const completedInWeek = tasksInWeek.filter(function (t) { return t.status === 'Hoàn thành'; });
+        const inProgressInWeek = tasksInWeek.filter(function (t) { return t.status !== 'Hoàn thành'; });
+        const overdueBeforeWeek = tasks.filter(function (t) {
+          return t.status !== 'Hoàn thành' && t.dueDate && start && t.dueDate < start;
+        });
+
+        const activeStaff = staff.filter(function (st) { return st.status === 'Đang làm việc'; });
+        const lowStockItems = inventory.filter(function (i) { return Number(i.quantity) <= Number(i.minStock); });
+        const customModules = (registry || [])
+          .filter(function (a) { return !a.isCore && a.enabled !== false; })
+          .map(function (a) { return { id: a.id, name: a.name, count: ((records && records[a.id]) || []).length }; });
+
+        return {
+          weekStart: start,
+          weekEnd: end,
+          weekStartVN: formatDateVN(start),
+          weekEndVN: formatDateVN(end),
+          tasks: {
+            totalInWeek: tasksInWeek.length,
+            completed: completedInWeek,
+            inProgress: inProgressInWeek,
+            overdueBeforeWeek: overdueBeforeWeek
+          },
+          staff: {
+            total: staff.length,
+            activeCount: activeStaff.length
+          },
+          inventory: {
+            total: inventory.length,
+            lowStock: lowStockItems
+          },
+          customModules: customModules
+        };
+      }
+
+      function formatWeeklyReportText(report) {
+        const lines = [];
+        lines.push('BÁO CÁO ĐIỀU HÀNH TUẦN (' + report.weekStartVN + ' - ' + report.weekEndVN + ')');
+        lines.push('');
+        lines.push('1. ĐIỀU HÀNH NHIỆM VỤ');
+        lines.push('- Tổng việc trong tuần: ' + report.tasks.totalInWeek + ' (Hoàn thành: ' + report.tasks.completed.length + ' | Đang xử lý: ' + report.tasks.inProgress.length + ')');
+        lines.push('- Việc tồn đọng/trễ hạn từ trước: ' + report.tasks.overdueBeforeWeek.length);
+        report.tasks.inProgress.forEach(function (t) {
+          lines.push('  + [Đang xử lý] ' + t.title + ' - Phụ trách: ' + t.assignee + ' (Hạn: ' + formatDateVN(t.dueDate) + ', Trạng thái: ' + t.status + ')');
+        });
+        report.tasks.overdueBeforeWeek.forEach(function (t) {
+          lines.push('  + [Trễ hạn] ' + t.title + ' - Phụ trách: ' + t.assignee + ' (Hạn: ' + formatDateVN(t.dueDate) + ', Trạng thái: ' + t.status + ')');
+        });
+        lines.push('');
+        lines.push('2. NHÂN SỰ');
+        lines.push('- Đang làm việc: ' + report.staff.activeCount + '/' + report.staff.total + ' nhân sự');
+        lines.push('');
+        lines.push('3. VẬT CHẤT & KHO');
+        if (report.inventory.lowStock.length === 0) {
+          lines.push('- Toàn bộ ' + report.inventory.total + ' mặt hàng đang ở mức tồn an toàn.');
+        } else {
+          lines.push('- Có ' + report.inventory.lowStock.length + '/' + report.inventory.total + ' mặt hàng dưới mức tối thiểu:');
+          report.inventory.lowStock.forEach(function (i) {
+            lines.push('  + ' + i.itemName + ' (' + i.sku + '): còn ' + i.quantity + ' ' + i.unit + ' (tối thiểu ' + i.minStock + ' ' + i.unit + ')');
+          });
+        }
+        if (report.customModules.length > 0) {
+          lines.push('');
+          lines.push('4. ỨNG DỤNG CON TÙY CHỈNH');
+          report.customModules.forEach(function (m) {
+            lines.push('- ' + m.name + ': ' + m.count + ' bản ghi');
+          });
+        }
+        return lines.join('\n');
+      }
+
+      // --- State Management ---
+      let state = {
+        activeNav: 'dashboard',
+        searchQuery: '',
+        filterStatus: 'ALL',
+        registry: createDefaultRegistry(),
+        records: createSampleRecords(),
+        sheetsConfig: {
+          spreadsheetId: '',
+          webAppUrl: '',
+          lastSyncAt: ''
+        }
+      };
+
+      let pendingCsvTargetAppId = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          const check = validateBackupPayload(parsed);
+          if (check.valid) {
+            state.registry = parsed.registry;
+            state.records = parsed.records;
+            if (parsed.sheetsConfig) state.sheetsConfig = parsed.sheetsConfig;
+          }
+        } catch (e) {
+          // Bỏ qua nếu localStorage bị chặn hoặc hỏng
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            version: '1.0',
+            registry: state.registry,
+            records: state.records,
+            sheetsConfig: state.sheetsConfig
+          }));
+        } catch (e) {
+          // Bỏ qua lỗi quota hoặc sandbox
+        }
+      }
+
+      // --- UI Helpers ---
+      function showToast(message, type) {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const styles = type === 'error'
+          ? 'bg-red-600 text-white border-red-700'
+          : type === 'warning'
+            ? 'bg-amber-600 text-white border-amber-700'
+            : 'bg-slate-900 text-white border-slate-800';
+        toast.className = 'pointer-events-auto px-4 py-3 rounded-lg shadow-lg border text-xs font-medium flex items-center justify-between gap-3 ' + styles;
+        toast.innerHTML = '<span>' + escapeHtml(message) + '</span>';
+        container.appendChild(toast);
+        setTimeout(function () {
+          if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 3600);
+      }
+
+      function openModal(title, htmlContent) {
+        document.getElementById('modal-title').textContent = title;
+        document.getElementById('modal-body').innerHTML = htmlContent;
+        const backdrop = document.getElementById('modal-backdrop');
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function closeModal() {
+        const backdrop = document.getElementById('modal-backdrop');
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('flex');
+      }
+
+      function closeMobileSidebar() {
+        document.getElementById('sidebar').classList.add('-translate-x-full');
+        document.getElementById('sidebar-overlay').classList.add('hidden');
+      }
+
+      function openMobileSidebar() {
+        document.getElementById('sidebar').classList.remove('-translate-x-full');
+        document.getElementById('sidebar-overlay').classList.remove('hidden');
+      }
+
+      function getBadgeClasses(color) {
+        const map = {
+          blue: 'bg-blue-50 text-blue-700 border-blue-200',
+          emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+          amber: 'bg-amber-50 text-amber-700 border-amber-200',
+          violet: 'bg-violet-50 text-violet-700 border-violet-200',
+          rose: 'bg-rose-50 text-rose-700 border-rose-200',
+          slate: 'bg-slate-100 text-slate-700 border-slate-200'
+        };
+        return map[color] || map.slate;
+      }
+
+      function getStatusBadge(val) {
+        if (!val) return '<span class="text-slate-400">-</span>';
+        const s = String(val);
+        if (['Hoàn thành', 'Đang làm việc'].indexOf(s) !== -1) {
+          return '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">' + escapeHtml(s) + '</span>';
+        }
+        if (['Cao', 'Tạm nghỉ'].indexOf(s) !== -1) {
+          return '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200">' + escapeHtml(s) + '</span>';
+        }
+        if (['Chờ duyệt', 'Đang làm', 'Trung bình'].indexOf(s) !== -1) {
+          return '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">' + escapeHtml(s) + '</span>';
+        }
+        return '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">' + escapeHtml(s) + '</span>';
+      }
+
+      function downloadFile(filename, content, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
+
+      // --- Render Sidebar ---
+      function renderSidebar() {
+        const listEl = document.getElementById('subapp-nav-list');
+        const enabledApps = state.registry.filter(function (a) { return a.enabled !== false; });
+        listEl.innerHTML = enabledApps.map(function (app) {
+          const count = (state.records[app.id] || []).length;
+          return '<button type="button" data-nav="app:' + escapeHtml(app.id) + '" class="nav-item w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium transition text-left">' +
+            '<span class="flex items-center gap-2.5 min-w-0">' +
+            '<span class="w-2 h-2 rounded-full bg-current shrink-0 opacity-75"></span>' +
+            '<span class="truncate">' + escapeHtml(app.name) + '</span>' +
+            '</span>' +
+            '<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">' + count + '</span>' +
+            '</button>';
+        }).join('');
+
+        document.querySelectorAll('.nav-item').forEach(function (btn) {
+          const target = btn.getAttribute('data-nav');
+          if (target === state.activeNav) {
+            btn.className = 'nav-item w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium transition text-left bg-blue-600 text-white';
+          } else {
+            btn.className = 'nav-item w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium transition text-left text-slate-300 hover:bg-slate-800 hover:text-white';
+          }
+          btn.addEventListener('click', function () {
+            state.activeNav = target;
+            state.searchQuery = '';
+            state.filterStatus = 'ALL';
+            closeMobileSidebar();
+            render();
+          });
+        });
+      }
+
+      // --- Render Dashboard ---
+      function renderDashboard() {
+        const tasks = state.records.tasks || [];
+        const staff = state.records.staff || [];
+        const inventory = state.records.inventory || [];
+        const today = new Date().toISOString().slice(0, 10);
+
+        const openTasks = tasks.filter(function (t) { return t.status !== 'Hoàn thành'; });
+        const overdueTasks = openTasks.filter(function (t) { return t.dueDate && t.dueDate < today; });
+        const activeStaff = staff.filter(function (s) { return s.status === 'Đang làm việc'; });
+        const lowStock = inventory.filter(function (i) { return Number(i.quantity) <= Number(i.minStock); });
+        const enabledApps = state.registry.filter(function (a) { return a.enabled !== false; });
+
+        return '' +
+          '<section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">' +
+            '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+              '<div class="text-xs font-medium text-slate-500">Ứng dụng con đang bật</div>' +
+              '<div class="text-2xl font-bold text-slate-900 mt-1">' + enabledApps.length + '</div>' +
+              '<div class="text-[11px] text-slate-400 mt-1">Tổng ' + state.registry.length + ' module đã đăng ký</div>' +
+            '</div>' +
+            '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+              '<div class="text-xs font-medium text-slate-500">Việc đang mở</div>' +
+              '<div class="text-2xl font-bold text-blue-600 mt-1">' + openTasks.length + '</div>' +
+              '<div class="text-[11px] ' + (overdueTasks.length > 0 ? 'text-rose-600 font-medium' : 'text-slate-400') + ' mt-1">' + overdueTasks.length + ' việc trễ hạn</div>' +
+            '</div>' +
+            '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+              '<div class="text-xs font-medium text-slate-500">Nhân sự hoạt động</div>' +
+              '<div class="text-2xl font-bold text-emerald-600 mt-1">' + activeStaff.length + '</div>' +
+              '<div class="text-[11px] text-slate-400 mt-1">Tổng ' + staff.length + ' hồ sơ nhân sự</div>' +
+            '</div>' +
+            '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+              '<div class="text-xs font-medium text-slate-500">Cảnh báo tồn kho</div>' +
+              '<div class="text-2xl font-bold ' + (lowStock.length > 0 ? 'text-amber-600' : 'text-slate-900') + ' mt-1">' + lowStock.length + '</div>' +
+              '<div class="text-[11px] text-slate-400 mt-1">Mặt hàng dưới mức tối thiểu</div>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">' +
+            '<div class="flex flex-wrap items-center justify-between gap-3 mb-4">' +
+              '<div>' +
+                '<h2 class="text-sm font-semibold text-slate-900">Kho ứng dụng con của Ân</h2>' +
+                '<p class="text-xs text-slate-500">Chọn một ứng dụng để thao tác hoặc bấm thêm mới theo nhu cầu vận hành.</p>' +
+              '</div>' +
+              '<button id="dash-add-app-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition">' +
+                '<i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm ứng dụng con' +
+              '</button>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">' +
+              enabledApps.map(function (app) {
+                const count = (state.records[app.id] || []).length;
+                return '<button type="button" data-open-app="' + escapeHtml(app.id) + '" class="text-left p-4 rounded-xl border border-slate-200 hover:border-blue-400 hover:shadow-sm transition bg-slate-50/50 hover:bg-white flex flex-col justify-between gap-3">' +
+                  '<div>' +
+                    '<div class="flex items-center justify-between gap-2">' +
+                      '<span class="inline-flex px-2 py-0.5 rounded-md text-[11px] font-medium border ' + getBadgeClasses(app.badgeColor) + '">' + (app.isCore ? 'Mặc định' : 'Tùy chỉnh') + '</span>' +
+                      '<span class="text-xs font-semibold text-slate-500">' + count + ' bản ghi</span>' +
+                    '</div>' +
+                    '<div class="font-semibold text-sm text-slate-900 mt-2.5">' + escapeHtml(app.name) + '</div>' +
+                    '<div class="text-xs text-slate-500 mt-1 line-clamp-2">' + escapeHtml(app.description || 'Ứng dụng quản lý nghiệp vụ cá nhân.') + '</div>' +
+                  '</div>' +
+                  '<div class="text-xs font-medium text-blue-600 inline-flex items-center gap-1">Mở ứng dụng <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></div>' +
+                '</button>';
+              }).join('') +
+            '</div>' +
+          '</section>' +
+
+          '<section class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">' +
+              '<div class="flex items-center justify-between mb-3">' +
+                '<h3 class="text-sm font-semibold text-slate-900">Việc cần ưu tiên xử lý</h3>' +
+                '<button type="button" data-open-app="tasks" class="text-xs font-medium text-blue-600 hover:underline">Xem tất cả</button>' +
+              '</div>' +
+              (openTasks.length === 0
+                ? '<p class="text-xs text-slate-400 py-4">Không có nhiệm vụ nào đang mở.</p>'
+                : '<div class="divide-y divide-slate-100">' +
+                  openTasks.slice(0, 5).map(function (t) {
+                    const isOverdue = t.dueDate && t.dueDate < today;
+                    return '<div class="py-2.5 flex items-center justify-between gap-3">' +
+                      '<div class="min-w-0">' +
+                        '<div class="text-xs font-medium text-slate-900 truncate">' + escapeHtml(t.title) + '</div>' +
+                        '<div class="text-[11px] text-slate-500 mt-0.5">Phụ trách: ' + escapeHtml(t.assignee) + ' · Hạn: <span class="' + (isOverdue ? 'text-rose-600 font-semibold' : '') + '">' + escapeHtml(formatDateVN(t.dueDate)) + '</span></div>' +
+                      '</div>' +
+                      getStatusBadge(t.status) +
+                    '</div>';
+                  }).join('') +
+                '</div>') +
+            '</div>' +
+
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">' +
+              '<div class="flex items-center justify-between mb-3">' +
+                '<h3 class="text-sm font-semibold text-slate-900">Vật tư cần lưu ý</h3>' +
+                '<button type="button" data-open-app="inventory" class="text-xs font-medium text-blue-600 hover:underline">Mở kho</button>' +
+              '</div>' +
+              (lowStock.length === 0
+                ? '<p class="text-xs text-emerald-600 py-4">Toàn bộ vật tư đang ở mức tồn an toàn.</p>'
+                : '<div class="divide-y divide-slate-100">' +
+                  lowStock.map(function (item) {
+                    return '<div class="py-2.5 flex items-center justify-between gap-3">' +
+                      '<div class="min-w-0">' +
+                        '<div class="text-xs font-medium text-slate-900 truncate">' + escapeHtml(item.itemName) + ' (' + escapeHtml(item.sku) + ')</div>' +
+                        '<div class="text-[11px] text-slate-500 mt-0.5">Tối thiểu: ' + escapeHtml(item.minStock) + ' ' + escapeHtml(item.unit) + '</div>' +
+                      '</div>' +
+                      '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Còn ' + escapeHtml(item.quantity) + ' ' + escapeHtml(item.unit) + '</span>' +
+                    '</div>';
+                  }).join('') +
+                '</div>') +
+            '</div>' +
+          '</section>';
+      }
+
+      // --- Render Sub-App View ---
+      function renderSubAppView(appId) {
+        const app = state.registry.find(function (a) { return a.id === appId; });
+        if (!app) return '<div class="bg-white p-6 rounded-xl border border-slate-200 text-sm text-slate-500">Không tìm thấy ứng dụng con.</div>';
+
+        const allRows = state.records[app.id] || [];
+        const today = new Date().toISOString().slice(0, 10);
+        const statusField = app.fields.find(function (f) { return f.key === 'status'; });
+
+        const filteredRows = allRows.filter(function (row) {
+          if (state.filterStatus !== 'ALL' && statusField && row[statusField.key] !== state.filterStatus) {
+            return false;
+          }
+          if (state.searchQuery.trim()) {
+            const q = state.searchQuery.trim().toLowerCase();
+            return app.fields.some(function (f) {
+              return String(row[f.key] || '').toLowerCase().indexOf(q) !== -1;
+            });
+          }
+          return true;
+        });
+
+        const toolbarHtml = '' +
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+            '<div class="flex flex-wrap items-center gap-2 flex-1">' +
+              '<div class="relative flex-1 min-w-[180px] max-w-xs">' +
+                '<input id="subapp-search" type="text" value="' + escapeHtml(state.searchQuery) + '" placeholder="Tìm kiếm nhanh..." class="w-full pl-3 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '</div>' +
+              (statusField ? '' +
+                '<select id="subapp-filter-status" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500">' +
+                  '<option value="ALL"' + (state.filterStatus === 'ALL' ? ' selected' : '') + '>Tất cả trạng thái</option>' +
+                  statusField.options.map(function (opt) {
+                    return '<option value="' + escapeHtml(opt) + '"' + (state.filterStatus === opt ? ' selected' : '') + '>' + escapeHtml(opt) + '</option>';
+                  }).join('') +
+                '</select>' : '') +
+            '</div>' +
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<button id="subapp-import-csv-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">' +
+                '<i data-lucide="upload" class="w-3.5 h-3.5"></i> Nhập CSV' +
+              '</button>' +
+              '<button id="subapp-export-csv-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">' +
+                '<i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Xuất Excel (CSV)' +
+              '</button>' +
+              '<button id="subapp-add-record-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-sm">' +
+                '<i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm mới' +
+              '</button>' +
+            '</div>' +
+          '</div>';
+
+        if (filteredRows.length === 0) {
+          return toolbarHtml +
+            '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center">' +
+              '<p class="text-sm font-medium text-slate-700">Chưa có dữ liệu phù hợp</p>' +
+              '<p class="text-xs text-slate-400 mt-1">Bấm "Thêm mới" hoặc "Nhập CSV" để đưa dữ liệu vào ứng dụng này.</p>' +
+            '</div>';
+        }
+
+        // Desktop Table + Mobile Card list
+        const tableHtml = '' +
+          '<div class="hidden md:block bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+            '<div class="overflow-x-auto">' +
+              '<table class="w-full text-left border-collapse">' +
+                '<thead>' +
+                  '<tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
+                    app.fields.map(function (f) {
+                      return '<th class="px-4 py-3 whitespace-nowrap">' + escapeHtml(f.label) + '</th>';
+                    }).join('') +
+                    (app.id === 'staff' ? '<th class="px-4 py-3 whitespace-nowrap">Việc đang giữ</th>' : '') +
+                    (app.id === 'inventory' ? '<th class="px-4 py-3 whitespace-nowrap">Cảnh báo</th>' : '') +
+                    '<th class="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>' +
+                  '</tr>' +
+                '</thead>' +
+                '<tbody class="divide-y divide-slate-100 text-xs">' +
+                  filteredRows.map(function (row) {
+                    const isLowStock = app.id === 'inventory' && Number(row.quantity) <= Number(row.minStock);
+                    const staffTaskCount = app.id === 'staff'
+                      ? (state.records.tasks || []).filter(function (t) { return t.assignee === row.fullName && t.status !== 'Hoàn thành'; }).length
+                      : 0;
+                    return '<tr class="hover:bg-slate-50/80">' +
+                      app.fields.map(function (f) {
+                        const rawVal = row[f.key];
+                        if (f.key === 'status' || f.key === 'priority') {
+                          return '<td class="px-4 py-3 whitespace-nowrap">' + getStatusBadge(rawVal) + '</td>';
+                        }
+                        if (f.type === 'date') {
+                          const isLate = f.key === 'dueDate' && app.id === 'tasks' && rawVal && rawVal < today && row.status !== 'Hoàn thành';
+                          return '<td class="px-4 py-3 whitespace-nowrap ' + (isLate ? 'text-rose-600 font-semibold' : 'text-slate-700') + '">' + escapeHtml(formatDateVN(rawVal)) + (isLate ? ' (Trễ)' : '') + '</td>';
+                        }
+                        if (false) {
+                          return '<td class="px-4 py-3 whitespace-nowrap text-rose-600 font-semibold">' + escapeHtml(rawVal) + ' (Trễ)</td>';
+                        }
+                        return '<td class="px-4 py-3 text-slate-700 max-w-xs truncate">' + escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-') + '</td>';
+                      }).join('') +
+                      (app.id === 'staff' ? '<td class="px-4 py-3 whitespace-nowrap font-medium text-blue-600">' + staffTaskCount + ' việc</td>' : '') +
+                      (app.id === 'inventory'
+                        ? '<td class="px-4 py-3 whitespace-nowrap">' +
+                            (isLowStock
+                              ? '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Sắp hết</span>'
+                              : '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Đủ</span>') +
+                          '</td>'
+                        : '') +
+                      '<td class="px-4 py-3 whitespace-nowrap text-right">' +
+                        '<div class="inline-flex items-center gap-1">' +
+                          (app.id === 'inventory'
+                            ? '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="in" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">+Nhập</button>' +
+                              '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="out" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium">-Xuất</button>'
+                            : '') +
+                          '<button type="button" data-edit-record="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 font-medium">Sửa</button>' +
+                          '<button type="button" data-del-record="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded hover:bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                        '</div>' +
+                      '</td>' +
+                    '</tr>';
+                  }).join('') +
+                '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>';
+
+        const cardsHtml = '' +
+          '<div class="md:hidden space-y-3">' +
+            filteredRows.map(function (row) {
+              return '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2">' +
+                app.fields.map(function (f) {
+                  return '<div class="flex items-start justify-between gap-3 text-xs">' +
+                    '<span class="text-slate-400 shrink-0">' + escapeHtml(f.label) + '</span>' +
+                    '<span class="text-slate-800 font-medium text-right">' +
+                      (f.key === 'status' || f.key === 'priority' ? getStatusBadge(row[f.key]) : escapeHtml(row[f.key] || '-')) +
+                    '</span>' +
+                  '</div>';
+                }).join('') +
+                '<div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2 text-xs">' +
+                  (app.id === 'inventory'
+                    ? '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="in" class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">+Nhập</button>' +
+                      '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="out" class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-medium">-Xuất</button>'
+                    : '') +
+                  '<button type="button" data-edit-record="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-medium">Sửa</button>' +
+                  '<button type="button" data-del-record="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>';
+
+        return toolbarHtml + tableHtml + cardsHtml;
+      }
+
+      // --- Render Backup & Restore View ---
+      function renderBackupView() {
+        return '' +
+          '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+              '<h2 class="text-sm font-semibold text-slate-900">Sao lưu toàn bộ hệ thống (Export JSON)</h2>' +
+              '<p class="text-xs text-slate-500 leading-relaxed">Xuất toàn bộ cấu hình ứng dụng con, các trường tùy chỉnh, dữ liệu nhiệm vụ, nhân sự, kho và cấu hình Google Sheets thành một file JSON duy nhất.</p>' +
+              '<button id="backup-export-json-btn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' +
+                '<i data-lucide="download" class="w-4 h-4"></i> Tải file sao lưu JSON' +
+              '</button>' +
+            '</div>' +
+
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+              '<h2 class="text-sm font-semibold text-slate-900">Khôi phục từ file sao lưu (Import JSON)</h2>' +
+              '<p class="text-xs text-slate-500 leading-relaxed">Chọn file JSON đã sao lưu trước đó để khôi phục lại toàn bộ ứng dụng con và dữ liệu. Hệ thống sẽ kiểm tra cấu trúc file trước khi nạp.</p>' +
+              '<button id="backup-import-json-btn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium">' +
+                '<i data-lucide="upload" class="w-4 h-4"></i> Chọn file JSON để khôi phục' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+            '<h2 class="text-sm font-semibold text-slate-900">Khôi phục dữ liệu mẫu mặc định</h2>' +
+            '<p class="text-xs text-slate-500">Nếu muốn thử lại từ đầu với 3 module mặc định và dữ liệu mẫu, bấm nút bên dưới.</p>' +
+            '<button id="backup-reset-sample-btn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-medium">' +
+              'Đặt lại dữ liệu mẫu' +
+            '</button>' +
+          '</div>';
+      }
+
+      // --- Render Google Sheets Sync View ---
+      function getAppsScriptCode() {
+        return [
+          'function doPost(e) {',
+          '  try {',
+          '    var payload = JSON.parse(e.postData.contents);',
+          '    var ss = payload.spreadsheetId ? SpreadsheetApp.openById(payload.spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();',
+          '    if (payload.action === "sync_all" && Array.isArray(payload.modules)) {',
+          '      payload.modules.forEach(function(mod) {',
+          '        var sheet = ss.getSheetByName(mod.sheetName) || ss.insertSheet(mod.sheetName);',
+          '        sheet.clearContents();',
+          '        var rows = [mod.headers].concat(mod.rows || []);',
+          '        if (rows.length > 0 && mod.headers.length > 0) {',
+          '          sheet.getRange(1, 1, rows.length, mod.headers.length).setValues(rows);',
+          '        }',
+          '      });',
+          '      return ContentService.createTextOutput(JSON.stringify({ ok: true, updatedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);',
+          '    }',
+          '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "Unsupported action" })).setMimeType(ContentService.MimeType.JSON);',
+          '  } catch (err) {',
+          '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) })).setMimeType(ContentService.MimeType.JSON);',
+          '  }',
+          '}'
+        ].join('\n');
+      }
+
+      function renderSheetsView() {
+        const previewPayload = buildGoogleSheetsPayload(state.registry, state.records, state.sheetsConfig);
+        return '' +
+          '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">' +
+              '<div>' +
+                '<h2 class="text-sm font-semibold text-slate-900">Cấu hình kết nối Google Sheets</h2>' +
+                '<p class="text-xs text-slate-500 mt-1">Đồng bộ toàn bộ các ứng dụng con (mỗi ứng dụng con tương ứng 1 tab trong Google Sheet).</p>' +
+              '</div>' +
+              '<div class="space-y-3">' +
+                '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">Google Spreadsheet ID</label>' +
+                  '<input id="sheets-id-input" type="text" value="' + escapeHtml(state.sheetsConfig.spreadsheetId) + '" placeholder="Ví dụ: 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+                '</div>' +
+                '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">Google Apps Script Web App URL (HTTPS)</label>' +
+                  '<input id="sheets-url-input" type="url" value="' + escapeHtml(state.sheetsConfig.webAppUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+                '</div>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2 pt-1">' +
+                '<button id="sheets-save-config-btn" type="button" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium">Lưu cấu hình</button>' +
+                '<button id="sheets-push-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' +
+                  '<i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> Đẩy dữ liệu lên Sheet' +
+                '</button>' +
+              '</div>' +
+              (state.sheetsConfig.lastSyncAt
+                ? '<div class="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">Lần đồng bộ gần nhất: ' + escapeHtml(state.sheetsConfig.lastSyncAt) + '</div>'
+                : '') +
+            '</div>' +
+
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<div>' +
+                  '<h2 class="text-sm font-semibold text-slate-900">Mã Google Apps Script (Code.gs)</h2>' +
+                  '<p class="text-xs text-slate-500 mt-0.5">Dán vào Tiện ích mở rộng -> Apps Script trên Google Sheet của Ân và Triển khai dạng Web App.</p>' +
+                '</div>' +
+                '<button id="copy-apps-script-btn" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 shrink-0">Sao chép mã</button>' +
+              '</div>' +
+              '<pre class="bg-slate-900 text-slate-100 p-3.5 rounded-lg text-[11px] overflow-x-auto custom-scrollbar leading-relaxed">' + escapeHtml(getAppsScriptCode()) + '</pre>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+            '<h3 class="text-sm font-semibold text-slate-900">Cấu trúc Payload JSON đồng bộ</h3>' +
+            '<pre class="bg-slate-50 border border-slate-200 text-slate-700 p-3.5 rounded-lg text-[11px] overflow-x-auto custom-scrollbar max-h-64">' + escapeHtml(JSON.stringify(previewPayload, null, 2)) + '</pre>' +
+          '</div>';
+      }
+
+      // --- Render Registry Management View ---
+      function renderRegistryView() {
+        return '' +
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">' +
+            '<div class="flex flex-wrap items-center justify-between gap-3">' +
+              '<div>' +
+                '<h2 class="text-sm font-semibold text-slate-900">Danh sách ứng dụng con đã đăng ký</h2>' +
+                '<p class="text-xs text-slate-500 mt-0.5">Bật/tắt hiển thị trên thanh điều hướng hoặc xóa ứng dụng con tùy chỉnh.</p>' +
+              '</div>' +
+              '<button id="registry-add-app-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' +
+                '<i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm ứng dụng con' +
+              '</button>' +
+            '</div>' +
+            '<div class="divide-y divide-slate-100">' +
+              state.registry.map(function (app) {
+                const count = (state.records[app.id] || []).length;
+                return '<div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+                  '<div>' +
+                    '<div class="flex items-center gap-2">' +
+                      '<span class="font-semibold text-sm text-slate-900">' + escapeHtml(app.name) + '</span>' +
+                      '<span class="inline-flex px-2 py-0.5 rounded text-[11px] font-medium border ' + getBadgeClasses(app.badgeColor) + '">' + (app.isCore ? 'Mặc định' : 'Tùy chỉnh') + '</span>' +
+                      '<span class="text-xs text-slate-400">(' + count + ' bản ghi · ' + app.fields.length + ' trường)</span>' +
+                    '</div>' +
+                    '<div class="text-xs text-slate-500 mt-1">' + escapeHtml(app.description || 'Không có mô tả') + '</div>' +
+                  '</div>' +
+                  '<div class="flex items-center gap-2">' +
+                    '<button type="button" data-toggle-app="' + escapeHtml(app.id) + '" class="px-3 py-1.5 rounded-lg border text-xs font-medium ' + (app.enabled !== false ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-600') + '">' +
+                      (app.enabled !== false ? 'Đang bật' : 'Đang ẩn') +
+                    '</button>' +
+                    (!app.isCore
+                      ? '<button type="button" data-delete-app="' + escapeHtml(app.id) + '" class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium">Xóa</button>'
+                      : '') +
+                  '</div>' +
+                '</div>';
+              }).join('') +
+            '</div>' +
+          '</div>';
+      }
+
+      // --- Modals ---
+      function openAddSubAppModal() {
+        const html = '' +
+          '<form id="add-subapp-form" class="space-y-4">' +
+            '<div>' +
+              '<label class="block text-xs font-medium text-slate-700 mb-1">Tên ứng dụng con *</label>' +
+              '<input name="name" type="text" required placeholder="Ví dụ: Theo dõi đối tác, Chi phí vận hành..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
+              '<div class="sm:col-span-2">' +
+                '<label class="block text-xs font-medium text-slate-700 mb-1">Mô tả ngắn</label>' +
+                '<input name="description" type="text" placeholder="Phục vụ quản lý..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '</div>' +
+              '<div>' +
+                '<label class="block text-xs font-medium text-slate-700 mb-1">Màu nhãn</label>' +
+                '<select name="badgeColor" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  '<option value="blue">Xanh dương</option>' +
+                  '<option value="emerald">Xanh lá</option>' +
+                  '<option value="amber">Vàng cam</option>' +
+                  '<option value="violet">Tím</option>' +
+                  '<option value="rose">Đỏ hồng</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div>' +
+              '<div class="flex items-center justify-between mb-2">' +
+                '<label class="text-xs font-medium text-slate-700">Các trường dữ liệu (cột) *</label>' +
+                '<button id="add-field-row-btn" type="button" class="text-xs font-medium text-blue-600 hover:underline">+ Thêm trường</button>' +
+              '</div>' +
+              '<div id="custom-fields-list" class="space-y-2"></div>' +
+            '</div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="cancel-modal-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">Tạo ứng dụng con</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Thêm ứng dụng con mới', html);
+
+        const fieldsContainer = document.getElementById('custom-fields-list');
+        function addFieldRow(defaultLabel, defaultType) {
+          const row = document.createElement('div');
+          row.className = 'grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded-lg border border-slate-200';
+          row.innerHTML = '' +
+            '<input type="text" class="field-label col-span-5 px-2.5 py-1.5 text-xs rounded border border-slate-200 bg-white" placeholder="Tên cột" value="' + escapeHtml(defaultLabel || '') + '" required />' +
+            '<select class="field-type col-span-3 px-2 py-1.5 text-xs rounded border border-slate-200 bg-white">' +
+              '<option value="text"' + (defaultType === 'text' ? ' selected' : '') + '>Văn bản</option>' +
+              '<option value="number"' + (defaultType === 'number' ? ' selected' : '') + '>Số</option>' +
+              '<option value="date"' + (defaultType === 'date' ? ' selected' : '') + '>Ngày</option>' +
+              '<option value="select"' + (defaultType === 'select' ? ' selected' : '') + '>Lựa chọn</option>' +
+            '</select>' +
+            '<input type="text" class="field-options col-span-3 px-2 py-1.5 text-xs rounded border border-slate-200 bg-white" placeholder="A, B, C (nếu chọn)" />' +
+            '<button type="button" class="remove-field-btn col-span-1 text-rose-600 hover:text-rose-700 text-xs font-bold text-center">X</button>';
+          row.querySelector('.remove-field-btn').addEventListener('click', function () {
+            if (fieldsContainer.children.length > 1) row.remove();
+          });
+          fieldsContainer.appendChild(row);
+        }
+
+        addFieldRow('Tên mục', 'text');
+        addFieldRow('Người phụ trách', 'text');
+        addFieldRow('Trạng thái', 'select');
+
+        document.getElementById('add-field-row-btn').addEventListener('click', function () { addFieldRow('', 'text'); });
+        document.getElementById('cancel-modal-btn').addEventListener('click', closeModal);
+        document.getElementById('add-subapp-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const fieldRows = Array.from(fieldsContainer.children);
+          const fields = fieldRows.map(function (r, idx) {
+            const label = r.querySelector('.field-label').value.trim();
+            const type = r.querySelector('.field-type').value;
+            const optsRaw = r.querySelector('.field-options').value.trim();
+            const options = type === 'select'
+              ? (optsRaw ? optsRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : ['Mới', 'Đang xử lý', 'Hoàn thành'])
+              : [];
+            return {
+              key: 'col_' + (idx + 1),
+              label: label,
+              type: type,
+              options: options,
+              required: idx === 0
+            };
+          });
+
+          try {
+            state.registry = registerSubApp(state.registry, {
+              name: fd.get('name'),
+              description: fd.get('description'),
+              badgeColor: fd.get('badgeColor'),
+              fields: fields
+            });
+            const created = state.registry[state.registry.length - 1];
+            state.records[created.id] = [];
+            state.activeNav = 'app:' + created.id;
+            saveState();
+            closeModal();
+            render();
+            showToast('Đã tạo ứng dụng con "' + created.name + '"');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      }
+
+      function openRecordModal(app, existingRecord) {
+        const isEdit = Boolean(existingRecord);
+        const html = '' +
+          '<form id="record-form" class="space-y-3.5">' +
+            app.fields.map(function (f) {
+              const val = existingRecord ? existingRecord[f.key] : '';
+              if (f.type === 'select') {
+                return '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
+                  '<select name="' + escapeHtml(f.key) + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white"' + (f.required ? ' required' : '') + '>' +
+                    f.options.map(function (opt) {
+                      return '<option value="' + escapeHtml(opt) + '"' + (val === opt ? ' selected' : '') + '>' + escapeHtml(opt) + '</option>';
+                    }).join('') +
+                  '</select>' +
+                '</div>';
+              }
+              return '<div>' +
+                '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
+                '<input name="' + escapeHtml(f.key) + '" type="' + escapeHtml(f.type) + '" value="' + escapeHtml(val !== undefined ? val : '') + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500"' + (f.required ? ' required' : '') + ' />' +
+              '</div>';
+            }).join('') +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="cancel-record-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' + (isEdit ? 'Cập nhật' : 'Lưu bản ghi') + '</button>' +
+            '</div>' +
+          '</form>';
+        openModal((isEdit ? 'Chỉnh sửa — ' : 'Thêm mới — ') + app.name, html);
+        document.getElementById('cancel-record-btn').addEventListener('click', closeModal);
+        document.getElementById('record-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const record = { id: isEdit ? existingRecord.id : 'rec-' + Date.now() };
+          app.fields.forEach(function (f) {
+            let v = fd.get(f.key);
+            if (f.type === 'number') v = Number(v) || 0;
+            record[f.key] = v;
+          });
+          const list = state.records[app.id] || [];
+          if (isEdit) {
+            state.records[app.id] = list.map(function (r) { return r.id === existingRecord.id ? record : r; });
+          } else {
+            state.records[app.id] = [record].concat(list);
+          }
+          saveState();
+          closeModal();
+          render();
+          showToast(isEdit ? 'Đã cập nhật bản ghi.' : 'Đã thêm bản ghi mới.');
+        });
+      }
+
+      function openInventoryAdjustModal(item, mode) {
+        const isIn = mode === 'in';
+        const html = '' +
+          '<form id="inv-adjust-form" class="space-y-4">' +
+            '<p class="text-xs text-slate-600">Vật tư: <strong>' + escapeHtml(item.itemName) + '</strong> (Tồn hiện tại: ' + escapeHtml(item.quantity) + ' ' + escapeHtml(item.unit) + ')</p>' +
+            '<div>' +
+              '<label class="block text-xs font-medium text-slate-700 mb-1">Số lượng ' + (isIn ? 'nhập thêm' : 'xuất ra') + ' *</label>' +
+              '<input name="amount" type="number" min="1" value="1" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+            '</div>' +
+            '<div class="pt-2 flex justify-end gap-2">' +
+              '<button type="button" id="cancel-inv-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg ' + (isIn ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700') + ' text-white text-xs font-medium">Xác nhận</button>' +
+            '</div>' +
+          '</form>';
+        openModal(isIn ? 'Nhập kho nhanh' : 'Xuất kho nhanh', html);
+        document.getElementById('cancel-inv-btn').addEventListener('click', closeModal);
+        document.getElementById('inv-adjust-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const amount = Math.abs(Number(new FormData(e.target).get('amount')) || 0);
+          if (amount <= 0) return;
+          state.records.inventory = adjustInventoryQuantity(state.records.inventory || [], item.id, isIn ? amount : -amount);
+          saveState();
+          closeModal();
+          render();
+          showToast((isIn ? 'Đã nhập +' : 'Đã xuất -') + amount + ' ' + item.unit);
+        });
+      }
+
+      function openWeeklyReportModal() {
+        const range = getWeekRange();
+        const html = '' +
+          '<div class="space-y-4">' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+              '<div>' +
+                '<label class="block text-xs font-medium text-slate-700 mb-1">Từ ngày</label>' +
+                '<input id="wr-start-input" type="date" value="' + escapeHtml(range.start) + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '</div>' +
+              '<div>' +
+                '<label class="block text-xs font-medium text-slate-700 mb-1">Đến ngày</label>' +
+                '<input id="wr-end-input" type="date" value="' + escapeHtml(range.end) + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '</div>' +
+            '</div>' +
+            '<div>' +
+              '<div class="flex items-center justify-between mb-1.5">' +
+                '<span class="text-xs font-medium text-slate-700">Bản xem trước báo cáo (định dạng dd/mm/yyyy)</span>' +
+                '<span id="wr-range-label" class="text-[11px] text-slate-500"></span>' +
+              '</div>' +
+              '<pre id="wr-preview" class="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto custom-scrollbar font-sans"></pre>' +
+            '</div>' +
+            '<div class="pt-2 border-t border-slate-200 flex flex-wrap justify-end gap-2">' +
+              '<button type="button" id="wr-download-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">' +
+                '<i data-lucide="download" class="w-3.5 h-3.5"></i> Tải file báo cáo (.md)' +
+              '</button>' +
+              '<button type="button" id="wr-copy-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' +
+                '<i data-lucide="copy" class="w-3.5 h-3.5"></i> Sao chép gửi nhanh (Zalo/Email)' +
+              '</button>' +
+            '</div>' +
+          '</div>';
+        openModal('Xuất báo cáo điều hành tuần', html);
+
+        function refreshPreview() {
+          const startVal = document.getElementById('wr-start-input').value;
+          const endVal = document.getElementById('wr-end-input').value;
+          const report = buildWeeklyReport(state.registry, state.records, startVal, endVal);
+          const text = formatWeeklyReportText(report);
+          document.getElementById('wr-range-label').textContent = report.weekStartVN + ' - ' + report.weekEndVN;
+          document.getElementById('wr-preview').textContent = text;
+          return { report: report, text: text };
+        }
+
+        refreshPreview();
+        document.getElementById('wr-start-input').addEventListener('change', refreshPreview);
+        document.getElementById('wr-end-input').addEventListener('change', refreshPreview);
+
+        document.getElementById('wr-copy-btn').addEventListener('click', function () {
+          const text = refreshPreview().text;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              showToast('Đã sao chép báo cáo tuần để dán vào Zalo/Email.');
+            }).catch(function () {
+              fallbackCopy(text);
+            });
+          } else {
+            fallbackCopy(text);
+          }
+        });
+
+        document.getElementById('wr-download-btn').addEventListener('click', function () {
+          const res = refreshPreview();
+          const safeName = 'bao-cao-tuan-' + res.report.weekStartVN.replace(/\//g, '-') + '.md';
+          downloadFile(safeName, res.text, 'text/markdown;charset=utf-8;');
+          showToast('Đã tải xuống file báo cáo tuần.');
+        });
+      }
+
+      function openConfirmModal(title, message, onConfirm) {
+        const html = '' +
+          '<div class="space-y-4">' +
+            '<p class="text-xs text-slate-600 leading-relaxed">' + escapeHtml(message) + '</p>' +
+            '<div class="flex justify-end gap-2">' +
+              '<button type="button" id="confirm-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">Hủy</button>' +
+              '<button type="button" id="confirm-ok-btn" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium">Xác nhận</button>' +
+            '</div>' +
+          '</div>';
+        openModal(title, html);
+        document.getElementById('confirm-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('confirm-ok-btn').addEventListener('click', function () {
+          closeModal();
+          onConfirm();
+        });
+      }
+
+      // --- Main Render & Event Binding ---
+      function render() {
+        renderSidebar();
+        const mainView = document.getElementById('main-view');
+        const titleEl = document.getElementById('page-title');
+        const subtitleEl = document.getElementById('page-subtitle');
+        const mobileSubEl = document.getElementById('mobile-subtitle');
+
+        if (state.activeNav === 'dashboard') {
+          titleEl.textContent = 'Tổng quan điều hành';
+          subtitleEl.textContent = 'Theo dõi toàn bộ hoạt động, nhân sự và vật tư từ một màn hình.';
+          mobileSubEl.textContent = 'Tổng quan';
+          mainView.innerHTML = renderDashboard();
+
+          const dashAddBtn = document.getElementById('dash-add-app-btn');
+          if (dashAddBtn) dashAddBtn.addEventListener('click', openAddSubAppModal);
+          document.querySelectorAll('[data-open-app]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              state.activeNav = 'app:' + btn.getAttribute('data-open-app');
+              state.searchQuery = '';
+              state.filterStatus = 'ALL';
+              render();
+            });
+          });
+        } else if (state.activeNav.indexOf('app:') === 0) {
+          const appId = state.activeNav.slice(4);
+          const app = state.registry.find(function (a) { return a.id === appId; });
+          titleEl.textContent = app ? app.name : 'Ứng dụng con';
+          subtitleEl.textContent = app ? app.description : '';
+          mobileSubEl.textContent = app ? app.name : '';
+          mainView.innerHTML = renderSubAppView(appId);
+
+          const searchEl = document.getElementById('subapp-search');
+          if (searchEl) {
+            searchEl.addEventListener('input', function (e) {
+              state.searchQuery = e.target.value;
+              render();
+              const restored = document.getElementById('subapp-search');
+              if (restored) {
+                restored.focus();
+                restored.setSelectionRange(restored.value.length, restored.value.length);
+              }
+            });
+          }
+          const filterEl = document.getElementById('subapp-filter-status');
+          if (filterEl) {
+            filterEl.addEventListener('change', function (e) {
+              state.filterStatus = e.target.value;
+              render();
+            });
+          }
+          const addRecBtn = document.getElementById('subapp-add-record-btn');
+          if (addRecBtn && app) {
+            addRecBtn.addEventListener('click', function () { openRecordModal(app, null); });
+          }
+          const exportCsvBtn = document.getElementById('subapp-export-csv-btn');
+          if (exportCsvBtn && app) {
+            exportCsvBtn.addEventListener('click', function () {
+              const csv = toCsvString(app.fields, state.records[app.id] || []);
+              downloadFile(app.id + '-' + new Date().toISOString().slice(0, 10) + '.csv', csv, 'text/csv;charset=utf-8;');
+              showToast('Đã xuất file CSV cho Excel.');
+            });
+          }
+          const importCsvBtn = document.getElementById('subapp-import-csv-btn');
+          if (importCsvBtn && app) {
+            importCsvBtn.addEventListener('click', function () {
+              pendingCsvTargetAppId = app.id;
+              document.getElementById('import-csv-input').click();
+            });
+          }
+          document.querySelectorAll('[data-edit-record]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const recId = btn.getAttribute('data-edit-record');
+              const rec = (state.records[app.id] || []).find(function (r) { return r.id === recId; });
+              if (rec) openRecordModal(app, rec);
+            });
+          });
+          document.querySelectorAll('[data-del-record]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const recId = btn.getAttribute('data-del-record');
+              openConfirmModal('Xóa bản ghi', 'Ân có chắc chắn muốn xóa bản ghi này không?', function () {
+                state.records[app.id] = (state.records[app.id] || []).filter(function (r) { return r.id !== recId; });
+                saveState();
+                render();
+                showToast('Đã xóa bản ghi.');
+              });
+            });
+          });
+          document.querySelectorAll('[data-inv-adjust]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const itemId = btn.getAttribute('data-inv-adjust');
+              const mode = btn.getAttribute('data-mode');
+              const item = (state.records.inventory || []).find(function (i) { return i.id === itemId; });
+              if (item) openInventoryAdjustModal(item, mode);
+            });
+          });
+        } else if (state.activeNav === 'backup') {
+          titleEl.textContent = 'Sao lưu & Khôi phục dữ liệu';
+          subtitleEl.textContent = 'Xuất file dự phòng JSON hoặc khôi phục toàn bộ cấu trúc ứng dụng.';
+          mobileSubEl.textContent = 'Sao lưu / Khôi phục';
+          mainView.innerHTML = renderBackupView();
+
+          document.getElementById('backup-export-json-btn').addEventListener('click', exportBackupJson);
+          document.getElementById('backup-import-json-btn').addEventListener('click', function () {
+            document.getElementById('import-json-input').click();
+          });
+          document.getElementById('backup-reset-sample-btn').addEventListener('click', function () {
+            openConfirmModal('Đặt lại dữ liệu mẫu', 'Thao tác này sẽ thay thế dữ liệu hiện tại bằng 3 module và dữ liệu mẫu ban đầu.', function () {
+              state.registry = createDefaultRegistry();
+              state.records = createSampleRecords();
+              saveState();
+              render();
+              showToast('Đã khôi phục dữ liệu mẫu.');
+            });
+          });
+        } else if (state.activeNav === 'sheets') {
+          titleEl.textContent = 'Kết nối Google Sheets';
+          subtitleEl.textContent = 'Cấu hình đường dẫn Apps Script và đồng bộ dữ liệu ra bảng tính.';
+          mobileSubEl.textContent = 'Google Sheets';
+          mainView.innerHTML = renderSheetsView();
+
+          document.getElementById('sheets-save-config-btn').addEventListener('click', function () {
+            state.sheetsConfig.spreadsheetId = document.getElementById('sheets-id-input').value.trim();
+            state.sheetsConfig.webAppUrl = document.getElementById('sheets-url-input').value.trim();
+            saveState();
+            showToast('Đã lưu cấu hình Google Sheets.');
+          });
+          document.getElementById('copy-apps-script-btn').addEventListener('click', function () {
+            const code = getAppsScriptCode();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(code).then(function () {
+                showToast('Đã sao chép mã Google Apps Script.');
+              }).catch(function () {
+                fallbackCopy(code);
+              });
+            } else {
+              fallbackCopy(code);
+            }
+          });
+          document.getElementById('sheets-push-btn').addEventListener('click', async function () {
+            const url = document.getElementById('sheets-url-input').value.trim();
+            const sheetId = document.getElementById('sheets-id-input').value.trim();
+            if (!url || url.indexOf('https://') !== 0) {
+              showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
+              return;
+            }
+            state.sheetsConfig.webAppUrl = url;
+            state.sheetsConfig.spreadsheetId = sheetId;
+            saveState();
+            const payload = buildGoogleSheetsPayload(state.registry, state.records, state.sheetsConfig);
+            try {
+              const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(payload)
+              });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
+              saveState();
+              render();
+              showToast('Đã gửi dữ liệu đồng bộ lên Google Sheets.');
+            } catch (err) {
+              showToast('Không thể kết nối trực tiếp tới URL Google Apps Script: ' + err.message, 'error');
+            }
+          });
+        } else if (state.activeNav === 'registry') {
+          titleEl.textContent = 'Quản lý ứng dụng con';
+          subtitleEl.textContent = 'Bật, ẩn hoặc xóa các ứng dụng con tùy chỉnh.';
+          mobileSubEl.textContent = 'Quản lý App con';
+          mainView.innerHTML = renderRegistryView();
+
+          document.getElementById('registry-add-app-btn').addEventListener('click', openAddSubAppModal);
+          document.querySelectorAll('[data-toggle-app]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const id = btn.getAttribute('data-toggle-app');
+              state.registry = state.registry.map(function (a) {
+                return a.id === id ? Object.assign({}, a, { enabled: a.enabled === false }) : a;
+              });
+              saveState();
+              render();
+            });
+          });
+          document.querySelectorAll('[data-delete-app]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const id = btn.getAttribute('data-delete-app');
+              openConfirmModal('Xóa ứng dụng con', 'Xóa ứng dụng con này sẽ xóa toàn bộ bản ghi bên trong. Ân chắc chắn chứ?', function () {
+                state.registry = state.registry.filter(function (a) { return a.id !== id; });
+                delete state.records[id];
+                saveState();
+                render();
+                showToast('Đã xóa ứng dụng con.');
+              });
+            });
+          });
+        }
+
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Đã sao chép mã Google Apps Script.');
+        } catch (e) {
+          showToast('Không thể tự sao chép, vui lòng chọn và copy thủ công.', 'warning');
+        }
+        document.body.removeChild(ta);
+      }
+
+      function exportBackupJson() {
+        const payload = {
+          version: '1.0',
+          exportedAt: new Date().toISOString(),
+          registry: state.registry,
+          records: state.records,
+          sheetsConfig: state.sheetsConfig
+        };
+        downloadFile('an-command-center-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(payload, null, 2), 'application/json');
+        showToast('Đã tải xuống file sao lưu JSON.');
+      }
+
+      // --- Global Event Listeners ---
+      document.getElementById('mobile-menu-btn').addEventListener('click', openMobileSidebar);
+      document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
+      document.getElementById('sidebar-overlay').addEventListener('click', closeMobileSidebar);
+      document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+      document.getElementById('modal-backdrop').addEventListener('click', function (e) {
+        if (e.target === document.getElementById('modal-backdrop')) closeModal();
+      });
+
+      document.getElementById('sidebar-add-app-btn').addEventListener('click', function () {
+        closeMobileSidebar();
+        openAddSubAppModal();
+      });
+      document.getElementById('topbar-add-app-btn').addEventListener('click', openAddSubAppModal);
+      document.getElementById('mobile-add-app-btn').addEventListener('click', openAddSubAppModal);
+      document.getElementById('topbar-export-btn').addEventListener('click', exportBackupJson);
+      document.getElementById('topbar-weekly-report-btn').addEventListener('click', openWeeklyReportModal);
+      document.getElementById('sidebar-weekly-report-btn').addEventListener('click', function () {
+        closeMobileSidebar();
+        openWeeklyReportModal();
+      });
+
+      document.getElementById('import-json-input').addEventListener('change', function (e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            const check = validateBackupPayload(parsed);
+            if (!check.valid) {
+              showToast(check.error, 'error');
+              return;
+            }
+            state.registry = parsed.registry;
+            state.records = parsed.records;
+            if (parsed.sheetsConfig) state.sheetsConfig = parsed.sheetsConfig;
+            state.activeNav = 'dashboard';
+            saveState();
+            render();
+            showToast('Đã khôi phục dữ liệu từ file JSON.');
+          } catch (err) {
+            showToast('File JSON không hợp lệ hoặc bị lỗi cấu trúc.', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('import-csv-input').addEventListener('change', function (e) {
+        const file = e.target.files[0];
+        if (!file || !pendingCsvTargetAppId) return;
+        const app = state.registry.find(function (a) { return a.id === pendingCsvTargetAppId; });
+        if (!app) return;
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const rows = parseCsvRows(ev.target.result, app.fields);
+          if (rows.length === 0) {
+            showToast('Không đọc được dòng dữ liệu nào từ file CSV.', 'warning');
+            return;
+          }
+          state.records[app.id] = rows.concat(state.records[app.id] || []);
+          saveState();
+          render();
+          showToast('Đã nhập ' + rows.length + ' bản ghi từ CSV.');
+        };
+        reader.readAsText(file, 'UTF-8');
+        e.target.value = '';
+      });
+
+      loadState();
+      render();
+    })();
+  </script>
+</body>
+</html>
