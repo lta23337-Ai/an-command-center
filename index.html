@@ -1548,6 +1548,65 @@
       }
 
       // --- Main Render & Event Binding ---
+      async function pushToGoogleSheets(silent) {
+        const url = (state.sheetsConfig && state.sheetsConfig.webAppUrl) || '';
+        const sheetId = (state.sheetsConfig && state.sheetsConfig.spreadsheetId) || '';
+        if (!url || url.indexOf('https://') !== 0) {
+          if (!silent) showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
+          return false;
+        }
+        const payload = buildGoogleSheetsPayload(state.registry, state.records, state.sheetsConfig);
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
+          saveState();
+          if (!silent) {
+            render();
+            showToast('Đã đồng bộ dữ liệu lên Google Sheets.');
+          }
+          return true;
+        } catch (err) {
+          if (!silent) showToast('Không thể đẩy dữ liệu lên Google Sheets: ' + err.message, 'error');
+          return false;
+        }
+      }
+
+      async function pullFromGoogleSheets(silent) {
+        const url = (state.sheetsConfig && state.sheetsConfig.webAppUrl) || '';
+        const sheetId = (state.sheetsConfig && state.sheetsConfig.spreadsheetId) || '';
+        if (!url || url.indexOf('https://') !== 0) {
+          if (!silent) showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
+          return false;
+        }
+        try {
+          const targetUrl = sheetId ? url + (url.indexOf('?') !== -1 ? '&' : '?') + 'spreadsheetId=' + encodeURIComponent(sheetId) : url;
+          const res = await fetch(targetUrl, { method: 'GET' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const nextRecords = parseSheetsPullPayload(state.registry, data);
+          if (Array.isArray(nextRecords.__accessList__)) {
+            state.accessList = nextRecords.__accessList__;
+            delete nextRecords.__accessList__;
+          }
+          Object.keys(nextRecords).forEach(function (appId) {
+            state.records[appId] = nextRecords[appId];
+          });
+          state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
+          saveState();
+          render();
+          if (!silent) showToast('Đã kéo dữ liệu mới nhất từ Google Sheets.');
+          return true;
+        } catch (err) {
+          if (!silent) showToast('Không thể kéo dữ liệu từ Google Sheets: ' + err.message, 'error');
+          return false;
+        }
+      }
+
       function initGoogleSignInButton() {
         const clientId = (state.authConfig && state.authConfig.googleClientId) || '';
         const btnWrap = document.getElementById('google-signin-btn');
@@ -1564,11 +1623,12 @@
           btnWrap.innerHTML = '';
           window.google.accounts.id.initialize({
             client_id: clientId,
-            callback: function (response) {
+            callback: async function (response) {
               const profile = parseGoogleJwt(response.credential);
               if (profile && profile.email) {
                 state.currentUser = { email: normalizeEmail(profile.email), name: profile.name || profile.email };
                 saveState();
+                await pullFromGoogleSheets(true);
                 render();
               } else {
                 showToast('Không đọc được thông tin tài khoản Google.', 'error');
@@ -1890,7 +1950,7 @@
               else state.accessList.push(entry);
               saveState();
               render();
-              showToast('Đã cấp quyền cho ' + em + '. Hãy bấm Đẩy dữ liệu lên Sheet để đồng bộ.');
+              showToast('Đã cấp quyền cho ' + em + ' và đang đồng bộ lên Google Sheets...'); pushToGoogleSheets(true);
             });
           }
           document.querySelectorAll('[data-toggle-acl]').forEach(function (btn) {
@@ -1903,6 +1963,7 @@
               });
               saveState();
               render();
+              pushToGoogleSheets(true);
             });
           });
           document.querySelectorAll('[data-del-acl]').forEach(function (btn) {
@@ -1913,7 +1974,7 @@
               });
               saveState();
               render();
-              showToast('Đã xóa ' + targetEmail + ' khỏi danh sách.');
+              showToast('Đã xóa ' + targetEmail + ' khỏi danh sách.'); pushToGoogleSheets(true);
             });
           });
         }
@@ -2019,7 +2080,7 @@
         e.target.value = '';
       });
 
-      document.getElementById('test-email-login-btn').addEventListener('click', function () {
+      document.getElementById('test-email-login-btn').addEventListener('click', async function () {
         const em = normalizeEmail(document.getElementById('test-email-input').value);
         if (!em) {
           showToast('Vui lòng nhập địa chỉ email.', 'warning');
@@ -2027,6 +2088,7 @@
         }
         state.currentUser = { email: em, name: em };
         saveState();
+        await pullFromGoogleSheets(true);
         render();
       });
 
@@ -2041,6 +2103,7 @@
 
       loadState();
       render();
+      pullFromGoogleSheets(true);
     })();
   </script>
 </body>
