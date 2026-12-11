@@ -261,6 +261,25 @@
               { key: 'minStock', label: 'Mức tối thiểu', type: 'number', required: true },
               { key: 'note', label: 'Ghi chú', type: 'text', required: false }
             ]
+          },
+          {
+            id: 'water',
+            name: 'Quản lý Nước 20L',
+            description: 'Theo dõi giao bình 20L, đổi vỏ, tồn kho & công nợ đơn vị.',
+            badgeColor: 'blue',
+            isCore: true,
+            enabled: true,
+            customModule: 'water',
+            fields: [
+              { key: 'code', label: 'Mã đơn', type: 'text', required: true },
+              { key: 'date', label: 'Ngày giao', type: 'date', required: true },
+              { key: 'unitName', label: 'Đơn vị nhận', type: 'text', required: true },
+              { key: 'bottleName', label: 'Loại bình', type: 'text', required: true },
+              { key: 'deliveredQty', label: 'Giao đầy', type: 'number', required: true },
+              { key: 'returnedShells', label: 'Thu vỏ', type: 'number', required: true },
+              { key: 'totalAmount', label: 'Thành tiền', type: 'number', required: true },
+              { key: 'paymentMethod', label: 'Thanh toán', type: 'text', required: true }
+            ]
           }
         ];
       }
@@ -283,6 +302,147 @@
             { id: 'i-3', sku: 'VT-003', itemName: 'Băng keo niêm phong', unit: 'Cuộn', quantity: 35, minStock: 20, note: 'Đủ dùng 3 tuần' }
           ]
         };
+      }
+
+      function createSampleWaterData() {
+        return {
+          units: [
+            { id: 'wu-1', name: 'Xưởng Cơ Khí Bình Minh', category: 'Nhà xưởng / Kho', price: 25000, contact: 'Anh Tuấn', phone: '0903 111 222', address: 'KCN Tân Bình', debt: 250000, shellsHeld: 12 },
+            { id: 'wu-2', name: 'Văn phòng Hoàng Gia', category: 'Văn phòng / Công ty', price: 28000, contact: 'Chị Lan', phone: '0918 333 444', address: 'Quận 3, TP.HCM', debt: 0, shellsHeld: 5 },
+            { id: 'wu-3', name: 'Phòng khám An Khang', category: 'Phòng khám / Y tế', price: 26000, contact: 'Bác sĩ Hùng', phone: '0909 555 666', address: 'Quận 10, TP.HCM', debt: 130000, shellsHeld: 8 }
+          ],
+          bottles: [
+            { id: 'wb-1', name: 'Bình 20L Tinh Khiết (Có vòi)', defaultPrice: 25000, fullStock: 85, emptyStock: 40 },
+            { id: 'wb-2', name: 'Bình 20L Khoáng Thiên Nhiên (Úp máy)', defaultPrice: 28000, fullStock: 42, emptyStock: 18 }
+          ],
+          orders: [
+            { id: 'wo-1', code: 'DH-001', date: '2026-12-11', unitId: 'wu-1', unitName: 'Xưởng Cơ Khí Bình Minh', bottleId: 'wb-1', bottleName: 'Bình 20L Tinh Khiết (Có vòi)', deliveredQty: 10, returnedShells: 6, unitPrice: 25000, totalAmount: 250000, paymentMethod: 'Công nợ', staff: 'Quốc Bảo', note: 'Giao ca sáng' },
+            { id: 'wo-2', code: 'DH-002', date: '2026-12-11', unitId: 'wu-2', unitName: 'Văn phòng Hoàng Gia', bottleId: 'wb-2', bottleName: 'Bình 20L Khoáng Thiên Nhiên (Úp máy)', deliveredQty: 5, returnedShells: 5, unitPrice: 28000, totalAmount: 140000, paymentMethod: 'Chuyển khoản', staff: 'Minh Anh', note: '' },
+            { id: 'wo-3', code: 'DH-003', date: '2026-12-10', unitId: 'wu-3', unitName: 'Phòng khám An Khang', bottleId: 'wb-1', bottleName: 'Bình 20L Tinh Khiết (Có vòi)', deliveredQty: 5, returnedShells: 3, unitPrice: 26000, totalAmount: 130000, paymentMethod: 'Công nợ', staff: 'Quốc Bảo', note: '' }
+          ],
+          stockLogs: [
+            { id: 'wl-1', time: '11/12/2026 08:00', bottleName: 'Bình 20L Tinh Khiết (Có vòi)', actionLabel: 'Đổi vỏ lấy bình đầy', qty: 30, note: 'Nhập chuyến sáng' }
+          ]
+        };
+      }
+
+      function formatVND(amount) {
+        return Number(amount || 0).toLocaleString('vi-VN') + ' đ';
+      }
+
+      function createWaterOrder(waterData, input) {
+        const qty = Number(input.deliveredQty) || 0;
+        const ret = Math.max(0, Number(input.returnedShells) || 0);
+        if (qty <= 0) throw new Error('Số lượng bình giao phải lớn hơn 0.');
+        const bottle = waterData.bottles.find(function (b) { return b.id === input.bottleId; });
+        if (!bottle) throw new Error('Không tìm thấy loại bình.');
+        if (bottle.fullStock < qty) throw new Error('Kho chỉ còn ' + bottle.fullStock + ' bình đầy.');
+        const unit = waterData.units.find(function (u) { return u.id === input.unitId; });
+        if (!unit) throw new Error('Không tìm thấy đơn vị nhận hàng.');
+
+        const price = Number(input.unitPrice) || Number(unit.price) || Number(bottle.defaultPrice) || 0;
+        const totalAmount = qty * price;
+        const shellDiff = qty - ret;
+        const orderCode = 'DH-' + String((waterData.orders.length || 0) + 1).padStart(3, '0');
+
+        const newOrder = {
+          id: 'wo-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+          code: orderCode,
+          date: input.date || new Date().toISOString().slice(0, 10),
+          unitId: unit.id,
+          unitName: unit.name,
+          bottleId: bottle.id,
+          bottleName: bottle.name,
+          deliveredQty: qty,
+          returnedShells: ret,
+          unitPrice: price,
+          totalAmount: totalAmount,
+          paymentMethod: input.paymentMethod || 'Công nợ',
+          staff: (input.staff || '').trim(),
+          note: (input.note || '').trim()
+        };
+
+        return {
+          units: waterData.units.map(function (u) {
+            return u.id === unit.id ? Object.assign({}, u, {
+              shellsHeld: Math.max(0, (Number(u.shellsHeld) || 0) + shellDiff),
+              debt: (Number(u.debt) || 0) + (newOrder.paymentMethod === 'Công nợ' ? totalAmount : 0)
+            }) : u;
+          }),
+          bottles: waterData.bottles.map(function (b) {
+            return b.id === bottle.id ? Object.assign({}, b, {
+              fullStock: b.fullStock - qty,
+              emptyStock: b.emptyStock + ret
+            }) : b;
+          }),
+          orders: [newOrder].concat(waterData.orders),
+          stockLogs: waterData.stockLogs
+        };
+      }
+
+      function settleWaterOrderDebt(waterData, orderId, method) {
+        const order = waterData.orders.find(function (o) { return o.id === orderId; });
+        if (!order || order.paymentMethod !== 'Công nợ') return waterData;
+        return Object.assign({}, waterData, {
+          orders: waterData.orders.map(function (o) {
+            return o.id === orderId ? Object.assign({}, o, { paymentMethod: method || 'Chuyển khoản' }) : o;
+          }),
+          units: waterData.units.map(function (u) {
+            return u.id === order.unitId ? Object.assign({}, u, {
+              debt: Math.max(0, (Number(u.debt) || 0) - Number(order.totalAmount || 0))
+            }) : u;
+          })
+        });
+      }
+
+      function collectUnitDebtAndShells(waterData, unitId, paidAmount, returnedShells, bottleId) {
+        const paid = Math.max(0, Number(paidAmount) || 0);
+        const ret = Math.max(0, Number(returnedShells) || 0);
+        return Object.assign({}, waterData, {
+          units: waterData.units.map(function (u) {
+            return u.id === unitId ? Object.assign({}, u, {
+              debt: Math.max(0, (Number(u.debt) || 0) - paid),
+              shellsHeld: Math.max(0, (Number(u.shellsHeld) || 0) - ret)
+            }) : u;
+          }),
+          bottles: waterData.bottles.map(function (b) {
+            return b.id === bottleId ? Object.assign({}, b, { emptyStock: b.emptyStock + ret }) : b;
+          })
+        });
+      }
+
+      function adjustWaterBottleStock(waterData, bottleId, actionType, qty, note) {
+        const amount = Number(qty) || 0;
+        if (amount <= 0) throw new Error('Số lượng phải lớn hơn 0.');
+        const bottle = waterData.bottles.find(function (b) { return b.id === bottleId; });
+        if (!bottle) throw new Error('Không tìm thấy loại bình.');
+        if (actionType === 'refill' && bottle.emptyStock < amount) {
+          throw new Error('Không đủ vỏ rỗng để chiết rót (chỉ còn ' + bottle.emptyStock + ' vỏ).');
+        }
+        let actionLabel = 'Nhập bình mới';
+        if (actionType === 'refill') actionLabel = 'Đổi vỏ lấy bình đầy';
+        if (actionType === 'add_empty') actionLabel = 'Nhập thêm vỏ rỗng';
+
+        const nextBottles = waterData.bottles.map(function (b) {
+          if (b.id !== bottleId) return b;
+          if (actionType === 'refill') return Object.assign({}, b, { fullStock: b.fullStock + amount, emptyStock: b.emptyStock - amount });
+          if (actionType === 'buy_full') return Object.assign({}, b, { fullStock: b.fullStock + amount });
+          return Object.assign({}, b, { emptyStock: b.emptyStock + amount });
+        });
+
+        const logEntry = {
+          id: 'wl-' + Date.now(),
+          time: new Date().toLocaleString('vi-VN'),
+          bottleName: bottle.name,
+          actionLabel: actionLabel,
+          qty: amount,
+          note: (note || '').trim()
+        };
+
+        return Object.assign({}, waterData, {
+          bottles: nextBottles,
+          stockLogs: [logEntry].concat(waterData.stockLogs)
+        });
       }
 
       function registerSubApp(registry, newApp) {
@@ -640,7 +800,9 @@
           googleClientId: '891968048685-ut06rpjjq7crt8vf71h1ctk66i8buo7a.apps.googleusercontent.com'
         },
         currentUser: null,
-        accessList: []
+        accessList: [],
+        waterTab: 'overview',
+        waterData: createSampleWaterData()
       };
 
       let pendingCsvTargetAppId = null;
@@ -658,6 +820,11 @@
             if (parsed.authConfig) state.authConfig = parsed.authConfig;
             if (Array.isArray(parsed.accessList)) state.accessList = parsed.accessList;
             if (parsed.currentUser) state.currentUser = parsed.currentUser;
+            if (parsed.waterData && Array.isArray(parsed.waterData.units)) state.waterData = parsed.waterData;
+            if (!state.registry.some(function (a) { return a.id === 'water'; })) {
+              const defWater = createDefaultRegistry().find(function (a) { return a.id === 'water'; });
+              if (defWater) state.registry.push(defWater);
+            }
           }
         } catch (e) {
           // Bỏ qua nếu localStorage bị chặn hoặc hỏng
@@ -673,7 +840,8 @@
             sheetsConfig: state.sheetsConfig,
             authConfig: state.authConfig,
             accessList: state.accessList,
-            currentUser: state.currentUser
+            currentUser: state.currentUser,
+            waterData: state.waterData
           }));
         } catch (e) {
           // Bỏ qua lỗi quota hoặc sandbox
@@ -762,7 +930,12 @@
       }
 
       // --- Render Sidebar ---
+      function syncWaterMirror() {
+        state.records.water = (state.waterData && state.waterData.orders) || [];
+      }
+
       function renderSidebar() {
+        syncWaterMirror();
         const listEl = document.getElementById('subapp-nav-list');
         const enabledApps = getVisibleApps(state.currentUser && state.currentUser.email, state.registry, state.accessList);
         listEl.innerHTML = enabledApps.map(function (app) {
@@ -1045,6 +1218,471 @@
           '</div>';
 
         return toolbarHtml + tableHtml + cardsHtml;
+      }
+
+      // --- Render QL Nước 20L Sub-App ---
+      function renderWaterModule() {
+        const wd = state.waterData || createSampleWaterData();
+        const tab = state.waterTab || 'overview';
+        const totalRevenue = wd.orders.reduce(function (sum, o) { return sum + (Number(o.totalAmount) || 0); }, 0);
+        const totalDelivered = wd.orders.reduce(function (sum, o) { return sum + (Number(o.deliveredQty) || 0); }, 0);
+        const totalDebt = wd.units.reduce(function (sum, u) { return sum + (Number(u.debt) || 0); }, 0);
+        const totalShellsHeld = wd.units.reduce(function (sum, u) { return sum + (Number(u.shellsHeld) || 0); }, 0);
+        const totalEmptyInStock = wd.bottles.reduce(function (sum, b) { return sum + (Number(b.emptyStock) || 0); }, 0);
+        const debtUnitsCount = wd.units.filter(function (u) { return Number(u.debt) > 0; }).length;
+
+        const headerTabs = '' +
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+            '<div class="flex flex-wrap gap-1.5">' +
+              [
+                { id: 'overview', label: 'Tổng quan' },
+                { id: 'orders', label: 'Giao hàng & Đổi vỏ' },
+                { id: 'units', label: 'Đơn vị & Công nợ' },
+                { id: 'stock', label: 'Kho bình & Vỏ' }
+              ].map(function (t) {
+                const active = tab === t.id;
+                return '<button type="button" data-water-tab="' + t.id + '" class="px-3 py-1.5 rounded-lg text-xs font-medium transition ' +
+                  (active ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200') + '">' + t.label + '</button>';
+              }).join('') +
+            '</div>' +
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<button id="water-export-csv-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">' +
+                '<i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Xuất Excel' +
+              '</button>' +
+              '<button id="water-create-order-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-sm">' +
+                '<i data-lucide="plus" class="w-3.5 h-3.5"></i> Tạo đơn giao' +
+              '</button>' +
+            '</div>' +
+          '</div>';
+
+        let bodyHtml = '';
+
+        if (tab === 'overview') {
+          const warnUnits = wd.units.filter(function (u) { return Number(u.debt) > 0 || Number(u.shellsHeld) >= 8; });
+          bodyHtml = '' +
+            '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+                '<div class="text-[11px] font-semibold uppercase text-slate-400">Doanh thu ghi nhận</div>' +
+                '<div class="text-xl font-bold text-slate-900 mt-1">' + escapeHtml(formatVND(totalRevenue)) + '</div>' +
+                '<div class="text-[11px] text-slate-500 mt-1">' + wd.orders.length + ' đơn giao</div>' +
+              '</div>' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+                '<div class="text-[11px] font-semibold uppercase text-slate-400">Bình 20L đã giao</div>' +
+                '<div class="text-xl font-bold text-blue-600 mt-1">' + totalDelivered + ' bình</div>' +
+                '<div class="text-[11px] text-slate-500 mt-1">Tổng sản lượng xuất kho</div>' +
+              '</div>' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+                '<div class="text-[11px] font-semibold uppercase text-slate-400">Công nợ chưa thu</div>' +
+                '<div class="text-xl font-bold text-rose-600 mt-1">' + escapeHtml(formatVND(totalDebt)) + '</div>' +
+                '<div class="text-[11px] text-slate-500 mt-1">' + debtUnitsCount + ' đơn vị đang nợ</div>' +
+              '</div>' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">' +
+                '<div class="text-[11px] font-semibold uppercase text-slate-400">Vỏ bình ngoài khách</div>' +
+                '<div class="text-xl font-bold text-amber-600 mt-1">' + totalShellsHeld + ' vỏ</div>' +
+                '<div class="text-[11px] text-slate-500 mt-1">Vỏ rỗng tại kho: ' + totalEmptyInStock + '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+              '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">' +
+                '<h3 class="text-sm font-semibold text-slate-900 mb-3">Cần chú ý (Công nợ & Vỏ giữ)</h3>' +
+                (warnUnits.length === 0
+                  ? '<p class="text-xs text-emerald-600 py-3">Không có đơn vị nào nợ tiền hoặc giữ nhiều vỏ.</p>'
+                  : '<div class="divide-y divide-slate-100">' +
+                    warnUnits.map(function (u) {
+                      return '<div class="py-2.5 flex items-center justify-between gap-3 text-xs">' +
+                        '<div>' +
+                          '<div class="font-semibold text-slate-900">' + escapeHtml(u.name) + '</div>' +
+                          '<div class="text-[11px] text-slate-500">' + escapeHtml(u.contact) + ' · ' + escapeHtml(u.phone) + '</div>' +
+                        '</div>' +
+                        '<div class="text-right shrink-0">' +
+                          '<div class="font-semibold text-rose-600">' + escapeHtml(formatVND(u.debt)) + '</div>' +
+                          '<div class="text-[11px] text-amber-600">Giữ ' + u.shellsHeld + ' vỏ</div>' +
+                        '</div>' +
+                      '</div>';
+                    }).join('') +
+                  '</div>') +
+              '</div>' +
+
+              '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">' +
+                '<div class="flex items-center justify-between mb-3">' +
+                  '<h3 class="text-sm font-semibold text-slate-900">Đơn giao gần đây</h3>' +
+                  '<button type="button" data-water-tab="orders" class="text-xs font-medium text-blue-600 hover:underline">Xem tất cả</button>' +
+                '</div>' +
+                (wd.orders.length === 0
+                  ? '<p class="text-xs text-slate-400 py-3">Chưa có đơn giao nào.</p>'
+                  : '<div class="divide-y divide-slate-100">' +
+                    wd.orders.slice(0, 5).map(function (o) {
+                      return '<div class="py-2.5 flex items-center justify-between gap-3 text-xs">' +
+                        '<div class="min-w-0">' +
+                          '<div class="font-medium text-slate-900 truncate">' + escapeHtml(o.unitName) + '</div>' +
+                          '<div class="text-[11px] text-slate-500">' + escapeHtml(formatDateVN(o.date)) + ' · Giao ' + o.deliveredQty + ' / Thu ' + o.returnedShells + ' vỏ</div>' +
+                        '</div>' +
+                        '<div class="text-right shrink-0">' +
+                          '<div class="font-semibold text-slate-900">' + escapeHtml(formatVND(o.totalAmount)) + '</div>' +
+                          '<span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium ' + (o.paymentMethod === 'Công nợ' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700') + '">' + escapeHtml(o.paymentMethod) + '</span>' +
+                        '</div>' +
+                      '</div>';
+                    }).join('') +
+                  '</div>') +
+              '</div>' +
+            '</div>';
+        } else if (tab === 'orders') {
+          const q = (state.searchQuery || '').trim().toLowerCase();
+          const filteredOrders = wd.orders.filter(function (o) {
+            if (state.filterStatus !== 'ALL' && o.paymentMethod !== state.filterStatus) return false;
+            if (q) {
+              return (o.unitName + ' ' + o.code + ' ' + o.staff).toLowerCase().indexOf(q) !== -1;
+            }
+            return true;
+          });
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center gap-2">' +
+              '<input id="water-order-search" type="text" value="' + escapeHtml(state.searchQuery) + '" placeholder="Tìm theo đơn vị, mã đơn, người giao..." class="flex-1 min-w-[180px] max-w-xs px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '<select id="water-order-pay-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                '<option value="ALL"' + (state.filterStatus === 'ALL' ? ' selected' : '') + '>Tất cả thanh toán</option>' +
+                '<option value="Công nợ"' + (state.filterStatus === 'Công nợ' ? ' selected' : '') + '>Công nợ</option>' +
+                '<option value="Tiền mặt"' + (state.filterStatus === 'Tiền mặt' ? ' selected' : '') + '>Tiền mặt</option>' +
+                '<option value="Chuyển khoản"' + (state.filterStatus === 'Chuyển khoản' ? ' selected' : '') + '>Chuyển khoản</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="hidden md:block bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+              '<div class="overflow-x-auto">' +
+                '<table class="w-full text-left border-collapse">' +
+                  '<thead>' +
+                    '<tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">' +
+                      '<th class="px-4 py-3">Mã / Ngày</th>' +
+                      '<th class="px-4 py-3">Đơn vị nhận</th>' +
+                      '<th class="px-4 py-3">Loại bình</th>' +
+                      '<th class="px-4 py-3">Giao đầy</th>' +
+                      '<th class="px-4 py-3">Thu vỏ</th>' +
+                      '<th class="px-4 py-3">Chênh lệch vỏ</th>' +
+                      '<th class="px-4 py-3">Thành tiền</th>' +
+                      '<th class="px-4 py-3">Thanh toán</th>' +
+                      '<th class="px-4 py-3 text-right">Thao tác</th>' +
+                    '</tr>' +
+                  '</thead>' +
+                  '<tbody class="divide-y divide-slate-100 text-xs">' +
+                    filteredOrders.map(function (o) {
+                      const diff = Number(o.deliveredQty) - Number(o.returnedShells);
+                      return '<tr class="hover:bg-slate-50/80">' +
+                        '<td class="px-4 py-3 whitespace-nowrap"><div class="font-semibold text-slate-900">' + escapeHtml(o.code) + '</div><div class="text-[11px] text-slate-400">' + escapeHtml(formatDateVN(o.date)) + '</div></td>' +
+                        '<td class="px-4 py-3"><div class="font-medium text-slate-900">' + escapeHtml(o.unitName) + '</div><div class="text-[11px] text-slate-400">' + escapeHtml(o.staff || '-') + (o.note ? ' · ' + escapeHtml(o.note) : '') + '</div></td>' +
+                        '<td class="px-4 py-3 text-slate-700">' + escapeHtml(o.bottleName) + '</td>' +
+                        '<td class="px-4 py-3 font-semibold text-blue-600">' + o.deliveredQty + '</td>' +
+                        '<td class="px-4 py-3 font-semibold text-slate-700">' + o.returnedShells + '</td>' +
+                        '<td class="px-4 py-3 whitespace-nowrap">' + (diff > 0 ? '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700">+' + diff + ' vỏ</span>' : '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700">Đủ vỏ</span>') + '</td>' +
+                        '<td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">' + escapeHtml(formatVND(o.totalAmount)) + '</td>' +
+                        '<td class="px-4 py-3 whitespace-nowrap"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ' + (o.paymentMethod === 'Công nợ' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700') + '">' + escapeHtml(o.paymentMethod) + '</span></td>' +
+                        '<td class="px-4 py-3 text-right whitespace-nowrap space-x-1">' +
+                          (o.paymentMethod === 'Công nợ' ? '<button type="button" data-water-settle="' + escapeHtml(o.id) + '" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">Thu tiền</button>' : '') +
+                          '<button type="button" data-water-del-order="' + escapeHtml(o.id) + '" class="px-2 py-1 rounded hover:bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                        '</td>' +
+                      '</tr>';
+                    }).join('') +
+                  '</tbody>' +
+                '</table>' +
+              '</div>' +
+            '</div>' +
+            '<div class="md:hidden space-y-3">' +
+              filteredOrders.map(function (o) {
+                return '<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">' +
+                  '<div class="flex justify-between font-semibold"><span>' + escapeHtml(o.code) + ' · ' + escapeHtml(o.unitName) + '</span><span>' + escapeHtml(formatVND(o.totalAmount)) + '</span></div>' +
+                  '<div class="text-slate-500">' + escapeHtml(formatDateVN(o.date)) + ' · Giao ' + o.deliveredQty + ' / Thu ' + o.returnedShells + ' vỏ · ' + escapeHtml(o.paymentMethod) + '</div>' +
+                  '<div class="flex justify-end gap-2 pt-1">' +
+                    (o.paymentMethod === 'Công nợ' ? '<button type="button" data-water-settle="' + escapeHtml(o.id) + '" class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">Thu tiền</button>' : '') +
+                    '<button type="button" data-water-del-order="' + escapeHtml(o.id) + '" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                  '</div>' +
+                '</div>';
+              }).join('') +
+            '</div>';
+        } else if (tab === 'units') {
+          bodyHtml = '' +
+            '<div class="flex justify-end">' +
+              '<button id="water-add-unit-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium">' +
+                '<i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm đơn vị mới' +
+              '</button>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">' +
+              wd.units.map(function (u) {
+                return '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3 flex flex-col justify-between">' +
+                  '<div class="space-y-1.5">' +
+                    '<div class="flex items-start justify-between gap-2">' +
+                      '<span class="inline-flex px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700">' + escapeHtml(u.category) + '</span>' +
+                      '<button type="button" data-water-del-unit="' + escapeHtml(u.id) + '" class="text-[11px] text-rose-600 hover:underline">Xóa</button>' +
+                    '</div>' +
+                    '<div class="font-bold text-sm text-slate-900">' + escapeHtml(u.name) + '</div>' +
+                    '<div class="text-xs text-slate-500">' + escapeHtml(u.contact || '-') + ' · ' + escapeHtml(u.phone || '-') + '</div>' +
+                    '<div class="text-xs text-slate-500">' + escapeHtml(u.address || '-') + '</div>' +
+                    '<div class="text-xs font-medium text-slate-700">Giá ưu đãi: ' + escapeHtml(formatVND(u.price)) + '/bình</div>' +
+                  '</div>' +
+                  '<div class="space-y-2.5 pt-2 border-t border-slate-100">' +
+                    '<div class="grid grid-cols-2 gap-2 text-center">' +
+                      '<div class="bg-rose-50/70 rounded-lg p-2"><div class="text-[10px] text-slate-500">Công nợ</div><div class="text-xs font-bold text-rose-700">' + escapeHtml(formatVND(u.debt)) + '</div></div>' +
+                      '<div class="bg-amber-50/70 rounded-lg p-2"><div class="text-[10px] text-slate-500">Vỏ đang giữ</div><div class="text-xs font-bold text-amber-700">' + u.shellsHeld + ' vỏ</div></div>' +
+                    '</div>' +
+                    '<div class="grid grid-cols-2 gap-2">' +
+                      '<button type="button" data-water-quick-order="' + escapeHtml(u.id) + '" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">Giao hàng</button>' +
+                      '<button type="button" data-water-collect="' + escapeHtml(u.id) + '" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium">Thu nợ / Trả vỏ</button>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>';
+              }).join('') +
+            '</div>';
+        } else if (tab === 'stock') {
+          bodyHtml = '' +
+            '<div class="flex flex-wrap justify-end gap-2">' +
+              '<button id="water-add-bottle-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium">' +
+                '<i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm loại bình' +
+              '</button>' +
+              '<button id="water-adjust-stock-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">' +
+                'Nhập nước đầy / Chiết rót' +
+              '</button>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
+              wd.bottles.map(function (b) {
+                return '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+                  '<div class="flex items-start justify-between gap-2">' +
+                    '<div><div class="font-bold text-sm text-slate-900">' + escapeHtml(b.name) + '</div><div class="text-xs text-slate-500">Giá chuẩn: ' + escapeHtml(formatVND(b.defaultPrice)) + '/bình</div></div>' +
+                    '<span class="text-xs font-semibold text-slate-500">Tổng: ' + (Number(b.fullStock) + Number(b.emptyStock)) + '</span>' +
+                  '</div>' +
+                  '<div class="grid grid-cols-2 gap-3">' +
+                    '<div class="bg-emerald-50 rounded-xl p-3"><div class="text-[11px] text-emerald-700">Bình đầy sẵn sàng</div><div class="text-xl font-bold text-emerald-800">' + b.fullStock + '</div></div>' +
+                    '<div class="bg-amber-50 rounded-xl p-3"><div class="text-[11px] text-amber-700">Vỏ rỗng tại kho</div><div class="text-xl font-bold text-amber-800">' + b.emptyStock + '</div></div>' +
+                  '</div>' +
+                '</div>';
+              }).join('') +
+            '</div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+              '<h3 class="text-sm font-semibold text-slate-900">Nhật ký nhập / điều chỉnh kho gần đây</h3>' +
+              (wd.stockLogs.length === 0
+                ? '<p class="text-xs text-slate-400">Chưa có lịch sử điều chỉnh kho.</p>'
+                : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead><tr class="border-b border-slate-200 text-slate-500"><th class="py-2 pr-4">Thời gian</th><th class="py-2 pr-4">Loại bình</th><th class="py-2 pr-4">Nghiệp vụ</th><th class="py-2 pr-4">Số lượng</th><th class="py-2">Ghi chú</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+                  wd.stockLogs.slice(0, 10).map(function (l) {
+                    return '<tr><td class="py-2 pr-4 text-slate-500">' + escapeHtml(l.time) + '</td><td class="py-2 pr-4 font-medium">' + escapeHtml(l.bottleName) + '</td><td class="py-2 pr-4">' + escapeHtml(l.actionLabel) + '</td><td class="py-2 pr-4 font-semibold">+' + l.qty + '</td><td class="py-2 text-slate-500">' + escapeHtml(l.note || '-') + '</td></tr>';
+                  }).join('') +
+                '</tbody></table></div>') +
+            '</div>';
+        }
+
+        return headerTabs + bodyHtml;
+      }
+
+      function openWaterOrderModal(preselectedUnitId) {
+        const wd = state.waterData;
+        if (!wd.units.length || !wd.bottles.length) {
+          showToast('Cần có ít nhất 1 đơn vị và 1 loại bình trước khi tạo đơn.', 'warning');
+          return;
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const html = '' +
+          '<form id="water-order-form" class="space-y-3">' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Đơn vị nhận hàng *</label>' +
+                '<select name="unitId" id="wo-unit-sel" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  wd.units.map(function (u) {
+                    return '<option value="' + escapeHtml(u.id) + '"' + (u.id === preselectedUnitId ? ' selected' : '') + '>' + escapeHtml(u.name) + ' (Nợ: ' + formatVND(u.debt) + ' | Vỏ: ' + u.shellsHeld + ')</option>';
+                  }).join('') +
+                '</select></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Loại bình 20L *</label>' +
+                '<select name="bottleId" id="wo-bottle-sel" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  wd.bottles.map(function (b) {
+                    return '<option value="' + escapeHtml(b.id) + '">' + escapeHtml(b.name) + ' (Đầy: ' + b.fullStock + ')</option>';
+                  }).join('') +
+                '</select></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ngày giao</label><input name="date" type="date" value="' + today + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" required /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">SL Bình giao *</label><input name="deliveredQty" type="number" min="1" value="5" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" required /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Vỏ rỗng thu về</label><input name="returnedShells" type="number" min="0" value="5" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" required /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Đơn giá (đ)</label><input name="unitPrice" id="wo-price-input" type="number" min="0" value="' + (wd.units[0].price || 25000) + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" required /></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Thanh toán</label>' +
+                '<select name="paymentMethod" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white"><option value="Công nợ">Công nợ</option><option value="Tiền mặt">Tiền mặt</option><option value="Chuyển khoản">Chuyển khoản</option></select></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Nhân viên giao</label><input name="staff" type="text" placeholder="Tên người giao" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ghi chú</label><input name="note" type="text" placeholder="Ghi chú..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="wo-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">Xác nhận giao hàng</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Tạo đơn giao nước 20L', html);
+        document.getElementById('wo-unit-sel').addEventListener('change', function (e) {
+          const u = wd.units.find(function (x) { return x.id === e.target.value; });
+          if (u) document.getElementById('wo-price-input').value = u.price;
+        });
+        document.getElementById('wo-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('water-order-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            state.waterData = createWaterOrder(state.waterData, {
+              unitId: fd.get('unitId'),
+              bottleId: fd.get('bottleId'),
+              date: fd.get('date'),
+              deliveredQty: fd.get('deliveredQty'),
+              returnedShells: fd.get('returnedShells'),
+              unitPrice: fd.get('unitPrice'),
+              paymentMethod: fd.get('paymentMethod'),
+              staff: fd.get('staff'),
+              note: fd.get('note')
+            });
+            saveState();
+            closeModal();
+            render();
+            showToast('Đã tạo đơn giao hàng và cập nhật kho, công nợ.');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      }
+
+      function openWaterUnitModal() {
+        const html = '' +
+          '<form id="water-unit-form" class="space-y-3">' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Tên đơn vị *</label><input name="name" type="text" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Phân loại</label><select name="category" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white"><option>Nhà xưởng / Kho</option><option>Văn phòng / Công ty</option><option>Trường học / Cơ quan</option><option>Phòng khám / Y tế</option><option>Quán ăn / Dịch vụ</option></select></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Giá ưu đãi (đ/bình)</label><input name="price" type="number" value="25000" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Người liên hệ</label><input name="contact" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số điện thoại</label><input name="phone" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Địa chỉ giao hàng</label><input name="address" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="wu-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium">Lưu đơn vị</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Thêm đơn vị / khách hàng mới', html);
+        document.getElementById('wu-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('water-unit-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.waterData.units.unshift({
+            id: 'wu-' + Date.now(),
+            name: String(fd.get('name')).trim(),
+            category: fd.get('category'),
+            price: Number(fd.get('price')) || 25000,
+            contact: String(fd.get('contact') || '').trim(),
+            phone: String(fd.get('phone') || '').trim(),
+            address: String(fd.get('address') || '').trim(),
+            debt: 0,
+            shellsHeld: 0
+          });
+          saveState();
+          closeModal();
+          render();
+          showToast('Đã thêm đơn vị mới.');
+        });
+      }
+
+      function openWaterCollectModal(unit) {
+        const html = '' +
+          '<form id="water-collect-form" class="space-y-3">' +
+            '<div class="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">' +
+              '<div><strong>' + escapeHtml(unit.name) + '</strong></div>' +
+              '<div class="text-slate-600 mt-1">Công nợ hiện tại: <strong class="text-rose-600">' + escapeHtml(formatVND(unit.debt)) + '</strong> · Vỏ đang giữ: <strong class="text-amber-600">' + unit.shellsHeld + ' vỏ</strong></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số tiền thu thêm (đ)</label><input name="paidAmount" type="number" min="0" value="' + unit.debt + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số vỏ bình thu hồi</label><input name="returnedShells" type="number" min="0" value="' + unit.shellsHeld + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Nhập vào kho loại bình</label>' +
+              '<select name="bottleId" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                state.waterData.bottles.map(function (b) { return '<option value="' + escapeHtml(b.id) + '">' + escapeHtml(b.name) + '</option>'; }).join('') +
+              '</select></div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="wc-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium">Xác nhận cập nhật</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Thu công nợ / Trả vỏ bình', html);
+        document.getElementById('wc-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('water-collect-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.waterData = collectUnitDebtAndShells(state.waterData, unit.id, fd.get('paidAmount'), fd.get('returnedShells'), fd.get('bottleId'));
+          saveState();
+          closeModal();
+          render();
+          showToast('Đã cập nhật thu nợ và thu hồi vỏ bình.');
+        });
+      }
+
+      function openWaterStockAdjustModal() {
+        const html = '' +
+          '<form id="water-stock-form" class="space-y-3">' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Loại bình</label>' +
+              '<select name="bottleId" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                state.waterData.bottles.map(function (b) { return '<option value="' + escapeHtml(b.id) + '">' + escapeHtml(b.name) + ' (Đầy: ' + b.fullStock + ' | Vỏ: ' + b.emptyStock + ')</option>'; }).join('') +
+              '</select></div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Nghiệp vụ</label>' +
+              '<select name="actionType" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                '<option value="refill">Đổi vỏ rỗng lấy bình đầy (Chiết rót / Nhập hãng)</option>' +
+                '<option value="buy_full">Mua thêm bình mới hoàn toàn (+ Bình đầy)</option>' +
+                '<option value="add_empty">Nhập thêm vỏ rỗng vào kho</option>' +
+              '</select></div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số lượng (bình) *</label><input name="qty" type="number" min="1" value="10" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ghi chú</label><input name="note" type="text" placeholder="Ghi chú..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="ws-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium">Cập nhật kho</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Nhập bình đầy / Điều chỉnh kho', html);
+        document.getElementById('ws-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('water-stock-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            state.waterData = adjustWaterBottleStock(state.waterData, fd.get('bottleId'), fd.get('actionType'), fd.get('qty'), fd.get('note'));
+            saveState();
+            closeModal();
+            render();
+            showToast('Đã cập nhật kho bình nước.');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      }
+
+      function openWaterAddBottleModal() {
+        const html = '' +
+          '<form id="water-bottle-form" class="space-y-3">' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Tên loại bình *</label><input name="name" type="text" required placeholder="VD: Bình 20L Kiềm" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div class="grid grid-cols-3 gap-3">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Giá chuẩn (đ)</label><input name="defaultPrice" type="number" value="30000" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Bình đầy</label><input name="fullStock" type="number" value="0" min="0" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Vỏ rỗng</label><input name="emptyStock" type="number" value="0" min="0" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="wb-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium">Lưu loại bình</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Thêm loại bình mới', html);
+        document.getElementById('wb-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('water-bottle-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.waterData.bottles.push({
+            id: 'wb-' + Date.now(),
+            name: String(fd.get('name')).trim(),
+            defaultPrice: Number(fd.get('defaultPrice')) || 25000,
+            fullStock: Number(fd.get('fullStock')) || 0,
+            emptyStock: Number(fd.get('emptyStock')) || 0
+          });
+          saveState();
+          closeModal();
+          render();
+          showToast('Đã thêm loại bình mới.');
+        });
       }
 
       // --- Render Backup & Restore View ---
@@ -1727,7 +2365,80 @@
           titleEl.textContent = app ? app.name : 'Ứng dụng con';
           subtitleEl.textContent = app ? app.description : '';
           mobileSubEl.textContent = app ? app.name : '';
-          mainView.innerHTML = renderSubAppView(appId);
+          if (appId === 'water') {
+            mainView.innerHTML = renderWaterModule();
+            document.querySelectorAll('[data-water-tab]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                state.waterTab = btn.getAttribute('data-water-tab');
+                state.searchQuery = '';
+                state.filterStatus = 'ALL';
+                render();
+              });
+            });
+            const createOrderBtn = document.getElementById('water-create-order-btn');
+            if (createOrderBtn) createOrderBtn.addEventListener('click', function () { openWaterOrderModal(); });
+            const wCsvBtn = document.getElementById('water-export-csv-btn');
+            if (wCsvBtn && app) {
+              wCsvBtn.addEventListener('click', function () {
+                const csv = toCsvString(app.fields, state.waterData.orders || []);
+                downloadFile('ql-nuoc-don-giao-' + new Date().toISOString().slice(0, 10) + '.csv', csv, 'text/csv;charset=utf-8;');
+                showToast('Đã xuất file CSV đơn giao nước.');
+              });
+            }
+            const wSearch = document.getElementById('water-order-search');
+            if (wSearch) {
+              wSearch.addEventListener('input', function (e) {
+                state.searchQuery = e.target.value;
+                render();
+                const r = document.getElementById('water-order-search');
+                if (r) { r.focus(); r.setSelectionRange(r.value.length, r.value.length); }
+              });
+            }
+            const wPayFilter = document.getElementById('water-order-pay-filter');
+            if (wPayFilter) {
+              wPayFilter.addEventListener('change', function (e) { state.filterStatus = e.target.value; render(); });
+            }
+            document.querySelectorAll('[data-water-settle]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                state.waterData = settleWaterOrderDebt(state.waterData, btn.getAttribute('data-water-settle'), 'Chuyển khoản');
+                saveState(); render(); showToast('Đã xác nhận thu tiền đơn công nợ.');
+              });
+            });
+            document.querySelectorAll('[data-water-del-order]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const oid = btn.getAttribute('data-water-del-order');
+                openConfirmModal('Xóa đơn giao', 'Ân chắc chắn muốn xóa đơn giao này?', function () {
+                  state.waterData.orders = state.waterData.orders.filter(function (o) { return o.id !== oid; });
+                  saveState(); render(); showToast('Đã xóa đơn giao.');
+                });
+              });
+            });
+            const addUnitBtn = document.getElementById('water-add-unit-btn');
+            if (addUnitBtn) addUnitBtn.addEventListener('click', openWaterUnitModal);
+            document.querySelectorAll('[data-water-quick-order]').forEach(function (btn) {
+              btn.addEventListener('click', function () { openWaterOrderModal(btn.getAttribute('data-water-quick-order')); });
+            });
+            document.querySelectorAll('[data-water-collect]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const u = state.waterData.units.find(function (x) { return x.id === btn.getAttribute('data-water-collect'); });
+                if (u) openWaterCollectModal(u);
+              });
+            });
+            document.querySelectorAll('[data-water-del-unit]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const uid = btn.getAttribute('data-water-del-unit');
+                openConfirmModal('Xóa đơn vị', 'Xóa đơn vị này khỏi danh sách?', function () {
+                  state.waterData.units = state.waterData.units.filter(function (u) { return u.id !== uid; });
+                  saveState(); render(); showToast('Đã xóa đơn vị.');
+                });
+              });
+            });
+            const adjStockBtn = document.getElementById('water-adjust-stock-btn');
+            if (adjStockBtn) adjStockBtn.addEventListener('click', openWaterStockAdjustModal);
+            const addBottleBtn = document.getElementById('water-add-bottle-btn');
+            if (addBottleBtn) addBottleBtn.addEventListener('click', openWaterAddBottleModal);
+          } else {
+            mainView.innerHTML = renderSubAppView(appId);
 
           const searchEl = document.getElementById('subapp-search');
           if (searchEl) {
@@ -1793,6 +2504,7 @@
               if (item) openInventoryAdjustModal(item, mode);
             });
           });
+          }
         } else if (state.activeNav === 'backup') {
           titleEl.textContent = 'Sao lưu & Khôi phục dữ liệu';
           subtitleEl.textContent = 'Xuất file dự phòng JSON hoặc khôi phục toàn bộ cấu trúc ứng dụng.';
