@@ -1383,6 +1383,7 @@
         currentUser: null,
         accessList: [],
         waterTab: 'overview',
+        waterReportMonth: 'ALL',
         waterData: createSampleWaterData(),
         auditLogs: [],
         auditActorFilter: 'ALL',
@@ -2281,6 +2282,109 @@
       }
 
       // --- Render QL Nước 20L Sub-App ---
+      function computeWaterMonthlyReport(waterData, periodMonth) {
+        const wd = waterData || { units: [], bottles: [], orders: [] };
+        const orders = Array.isArray(wd.orders) ? wd.orders : [];
+        const unitsMap = {};
+        (wd.units || []).forEach(function (u) { unitsMap[u.id] = u; });
+
+        const monthMap = {};
+        const months = [];
+        orders.forEach(function (o) {
+          const dIso = extractIsoDateOnly(String(o.date || ''));
+          const mKey = dIso.length >= 7 ? dIso.slice(0, 7) : 'Khác';
+          if (!monthMap[mKey]) {
+            monthMap[mKey] = { month: mKey, orderCount: 0, deliveredQty: 0, returnedShells: 0, totalRevenue: 0, cashRevenue: 0, debtRevenue: 0 };
+            months.push(mKey);
+          }
+          const mr = monthMap[mKey];
+          const amt = Number(o.totalAmount) || 0;
+          mr.orderCount++;
+          mr.deliveredQty += Number(o.deliveredQty) || 0;
+          mr.returnedShells += Number(o.returnedShells) || 0;
+          mr.totalRevenue += amt;
+          if (o.paymentMethod === 'Công nợ') mr.debtRevenue += amt;
+          else mr.cashRevenue += amt;
+        });
+
+        months.sort().reverse();
+        const monthlyRows = months.map(function (m) { return monthMap[m]; });
+
+        const targetOrders = (!periodMonth || periodMonth === 'ALL')
+          ? orders
+          : orders.filter(function (o) {
+              const dIso = extractIsoDateOnly(String(o.date || ''));
+              return dIso.slice(0, 7) === periodMonth;
+            });
+
+        let deliveredQty = 0, returnedShells = 0, totalRevenue = 0, cashRevenue = 0, debtRevenue = 0;
+        const unitStats = {};
+        const bottleStats = {};
+
+        targetOrders.forEach(function (o) {
+          const dq = Number(o.deliveredQty) || 0;
+          const rs = Number(o.returnedShells) || 0;
+          const amt = Number(o.totalAmount) || 0;
+          const isDebt = o.paymentMethod === 'Công nợ';
+          deliveredQty += dq;
+          returnedShells += rs;
+          totalRevenue += amt;
+          if (isDebt) debtRevenue += amt;
+          else cashRevenue += amt;
+
+          const uKey = o.unitId || o.unitName || 'Khác';
+          if (!unitStats[uKey]) {
+            const uObj = unitsMap[o.unitId];
+            unitStats[uKey] = {
+              unitId: o.unitId || '',
+              unitName: o.unitName || (uObj ? uObj.name : 'Khác'),
+              orderCount: 0,
+              deliveredQty: 0,
+              returnedShells: 0,
+              totalRevenue: 0,
+              cashRevenue: 0,
+              debtRevenue: 0,
+              currentDebt: uObj ? (Number(uObj.debt) || 0) : 0,
+              shellsHeld: uObj ? (Number(uObj.shellsHeld) || 0) : 0
+            };
+          }
+          const us = unitStats[uKey];
+          us.orderCount++;
+          us.deliveredQty += dq;
+          us.returnedShells += rs;
+          us.totalRevenue += amt;
+          if (isDebt) us.debtRevenue += amt;
+          else us.cashRevenue += amt;
+
+          const bKey = o.bottleName || o.bottleId || 'Bình 20L';
+          if (!bottleStats[bKey]) {
+            bottleStats[bKey] = { bottleName: bKey, orderCount: 0, deliveredQty: 0, returnedShells: 0, totalRevenue: 0 };
+          }
+          bottleStats[bKey].orderCount++;
+          bottleStats[bKey].deliveredQty += dq;
+          bottleStats[bKey].returnedShells += rs;
+          bottleStats[bKey].totalRevenue += amt;
+        });
+
+        const unitRows = Object.keys(unitStats).map(function (k) { return unitStats[k]; }).sort(function (a, b) { return b.deliveredQty - a.deliveredQty || b.totalRevenue - a.totalRevenue; });
+        const bottleRows = Object.keys(bottleStats).map(function (k) { return bottleStats[k]; }).sort(function (a, b) { return b.deliveredQty - a.deliveredQty; });
+
+        return {
+          periodMonth: periodMonth || 'ALL',
+          orderCount: targetOrders.length,
+          deliveredQty: deliveredQty,
+          returnedShells: returnedShells,
+          shellDiff: deliveredQty - returnedShells,
+          totalRevenue: totalRevenue,
+          cashRevenue: cashRevenue,
+          debtRevenue: debtRevenue,
+          months: months,
+          monthlyRows: monthlyRows,
+          unitRows: unitRows,
+          bottleRows: bottleRows
+        };
+      }
+
       function renderWaterModule() {
         const wd = state.waterData || createSampleWaterData();
         const tab = state.waterTab || 'overview';
@@ -2298,7 +2402,8 @@
                 { id: 'overview', label: 'Tổng quan' },
                 { id: 'orders', label: 'Giao hàng & Đổi vỏ' },
                 { id: 'units', label: 'Đơn vị & Công nợ' },
-                { id: 'stock', label: 'Kho bình & Vỏ' }
+                { id: 'stock', label: 'Kho bình & Vỏ' },
+                { id: 'monthly', label: 'Báo cáo tháng' }
               ].map(function (t) {
                 const active = tab === t.id;
                 return '<button type="button" data-water-tab="' + t.id + '" class="px-3 py-1.5 rounded-lg text-xs font-medium transition ' +
@@ -2534,6 +2639,89 @@
                     return '<tr><td class="py-2 pr-4 text-slate-500">' + escapeHtml(l.time) + '</td><td class="py-2 pr-4 font-medium">' + escapeHtml(l.bottleName) + '</td><td class="py-2 pr-4">' + escapeHtml(l.actionLabel) + '</td><td class="py-2 pr-4 font-semibold">+' + l.qty + '</td><td class="py-2 pr-4 text-slate-500">' + escapeHtml(l.note || '-') + '</td><td class="py-2 text-right"><button type="button" data-water-del-log="' + escapeHtml(l.id) + '" class="text-rose-600 hover:underline">Xóa</button></td></tr>';
                   }).join('') +
                 '</tbody></table></div>') +
+            '</div>';
+        } else if (tab === 'monthly') {
+          const selM = state.waterReportMonth || 'ALL';
+          const rep = computeWaterMonthlyReport(wd, selM);
+          const fmtMonth = function (m) {
+            if (!m || m === 'ALL') return 'Tất cả các tháng';
+            const p = m.split('-');
+            return p.length === 2 ? 'Tháng ' + p[1] + '/' + p[0] : m;
+          };
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<span class="text-xs font-semibold text-slate-700">Kỳ báo cáo:</span>' +
+                '<select id="water-report-month" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  '<option value="ALL"' + (selM === 'ALL' ? ' selected' : '') + '>Tất cả các tháng</option>' +
+                  rep.months.map(function (m) {
+                    return '<option value="' + escapeHtml(m) + '"' + (selM === m ? ' selected' : '') + '>' + escapeHtml(fmtMonth(m)) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<button id="water-report-copy-btn" type="button" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">Sao chép báo cáo</button>' +
+                '<button id="water-report-csv-btn" type="button" class="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium">Xuất CSV theo đơn vị</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Bình 20L đã giao</div><div class="text-xl font-bold text-blue-600 mt-1">' + rep.deliveredQty + ' bình</div><div class="text-[11px] text-slate-500 mt-1">' + rep.orderCount + ' đơn giao (' + escapeHtml(fmtMonth(selM)) + ')</div></div>' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Vỏ rỗng thu về</div><div class="text-xl font-bold text-amber-600 mt-1">' + rep.returnedShells + ' vỏ</div><div class="text-[11px] text-slate-500 mt-1">Chênh lệch giữ lại: ' + (rep.shellDiff >= 0 ? '+' : '') + rep.shellDiff + ' vỏ</div></div>' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Doanh thu trong kỳ</div><div class="text-xl font-bold text-slate-900 mt-1">' + escapeHtml(formatVND(rep.totalRevenue)) + '</div><div class="text-[11px] text-emerald-600 mt-1">Đã thu: ' + escapeHtml(formatVND(rep.cashRevenue)) + '</div></div>' +
+              '<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Phát sinh công nợ</div><div class="text-xl font-bold text-rose-600 mt-1">' + escapeHtml(formatVND(rep.debtRevenue)) + '</div><div class="text-[11px] text-slate-500 mt-1">Đơn ghi công nợ trong kỳ</div></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">' +
+              '<div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+                '<div class="px-4 py-3 border-b border-slate-100 font-bold text-xs text-slate-800">Tổng hợp giao nước &amp; doanh thu theo từng tháng</div>' +
+                (rep.monthlyRows.length === 0
+                  ? '<div class="p-6 text-center text-xs text-slate-400">Chưa có dữ liệu đơn giao nước.</div>'
+                  : '<div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs"><thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500"><th class="px-3 py-2.5">Tháng</th><th class="px-3 py-2.5 text-center">Đơn</th><th class="px-3 py-2.5 text-right">Bình giao</th><th class="px-3 py-2.5 text-right">Vỏ thu</th><th class="px-3 py-2.5 text-right">Đã thu</th><th class="px-3 py-2.5 text-right">Công nợ</th><th class="px-3 py-2.5 text-right">Tổng tiền</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+                      rep.monthlyRows.map(function (r) {
+                        const isSel = selM === r.month;
+                        return '<tr class="hover:bg-blue-50/40 cursor-pointer ' + (isSel ? 'bg-blue-50/70' : '') + '" data-water-pick-month="' + escapeHtml(r.month) + '">' +
+                          '<td class="px-3 py-2.5 font-semibold text-blue-700">' + escapeHtml(fmtMonth(r.month)) + '</td>' +
+                          '<td class="px-3 py-2.5 text-center text-slate-600">' + r.orderCount + '</td>' +
+                          '<td class="px-3 py-2.5 text-right font-semibold text-slate-800">' + r.deliveredQty + '</td>' +
+                          '<td class="px-3 py-2.5 text-right text-amber-700">' + r.returnedShells + '</td>' +
+                          '<td class="px-3 py-2.5 text-right text-emerald-600">' + escapeHtml(formatVND(r.cashRevenue)) + '</td>' +
+                          '<td class="px-3 py-2.5 text-right text-rose-600">' + escapeHtml(formatVND(r.debtRevenue)) + '</td>' +
+                          '<td class="px-3 py-2.5 text-right font-bold text-slate-900">' + escapeHtml(formatVND(r.totalRevenue)) + '</td>' +
+                        '</tr>';
+                      }).join('') +
+                    '</tbody></table></div>') +
+              '</div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">' +
+                '<div class="font-bold text-xs text-slate-800">Sản lượng theo loại bình (' + escapeHtml(fmtMonth(selM)) + ')</div>' +
+                (rep.bottleRows.length === 0
+                  ? '<div class="py-6 text-center text-xs text-slate-400">Chưa có dữ liệu.</div>'
+                  : '<div class="space-y-2.5">' +
+                      rep.bottleRows.map(function (b) {
+                        const pct = rep.deliveredQty > 0 ? Math.round((b.deliveredQty / rep.deliveredQty) * 100) : 0;
+                        return '<div class="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-1 text-xs">' +
+                          '<div class="flex justify-between font-semibold text-slate-800"><span>' + escapeHtml(b.bottleName) + '</span><span>' + b.deliveredQty + ' bình (' + pct + '%)</span></div>' +
+                          '<div class="flex justify-between text-[11px] text-slate-500"><span>Thu vỏ: ' + b.returnedShells + '</span><span>' + escapeHtml(formatVND(b.totalRevenue)) + '</span></div>' +
+                        '</div>';
+                      }).join('') +
+                    '</div>') +
+              '</div>' +
+            '</div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+              '<div class="px-4 py-3 border-b border-slate-100 font-bold text-xs text-slate-800">Chi tiết tiêu thụ &amp; công nợ theo Đơn vị (' + escapeHtml(fmtMonth(selM)) + ')</div>' +
+              (rep.unitRows.length === 0
+                ? '<div class="p-6 text-center text-xs text-slate-400">Chưa có đơn vị nào phát sinh giao hàng trong kỳ này.</div>'
+                : '<div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs"><thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500"><th class="px-4 py-2.5">Đơn vị</th><th class="px-3 py-2.5 text-center">Số đơn</th><th class="px-3 py-2.5 text-right">Bình giao</th><th class="px-3 py-2.5 text-right">Vỏ thu</th><th class="px-3 py-2.5 text-right">Doanh thu kỳ</th><th class="px-3 py-2.5 text-right">Nợ hiện tại</th><th class="px-3 py-2.5 text-right">Vỏ đang giữ</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+                    rep.unitRows.map(function (u) {
+                      return '<tr class="hover:bg-slate-50">' +
+                        '<td class="px-4 py-2.5 font-semibold text-slate-900">' + escapeHtml(u.unitName) + '</td>' +
+                        '<td class="px-3 py-2.5 text-center text-slate-600">' + u.orderCount + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-semibold text-blue-600">' + u.deliveredQty + '</td>' +
+                        '<td class="px-3 py-2.5 text-right text-amber-700">' + u.returnedShells + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-semibold text-slate-900">' + escapeHtml(formatVND(u.totalRevenue)) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-semibold ' + (u.currentDebt > 0 ? 'text-rose-600' : 'text-emerald-600') + '">' + escapeHtml(formatVND(u.currentDebt)) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right text-slate-700">' + u.shellsHeld + ' vỏ</td>' +
+                      '</tr>';
+                    }).join('') +
+                  '</tbody></table></div>') +
             '</div>';
         }
 
@@ -4002,6 +4190,55 @@
             });
           } else if (appId === 'water') {
             mainView.innerHTML = renderWaterModule();
+            const wRepSel = document.getElementById('water-report-month');
+            if (wRepSel) {
+              wRepSel.addEventListener('change', function (e) {
+                state.waterReportMonth = e.target.value;
+                render();
+              });
+            }
+            document.querySelectorAll('[data-water-pick-month]').forEach(function (tr) {
+              tr.addEventListener('click', function () {
+                state.waterReportMonth = tr.getAttribute('data-water-pick-month');
+                render();
+              });
+            });
+            const wRepCopy = document.getElementById('water-report-copy-btn');
+            if (wRepCopy) {
+              wRepCopy.addEventListener('click', function () {
+                const m = state.waterReportMonth || 'ALL';
+                const rep = computeWaterMonthlyReport(state.waterData, m);
+                const lbl = m === 'ALL' ? 'Tất cả các tháng' : ('Tháng ' + m.split('-').reverse().join('/'));
+                const lines = [
+                  'BÁO CÁO GIAO NƯỚC 20L - ' + lbl.toUpperCase(),
+                  '- Số đơn giao: ' + rep.orderCount + ' đơn',
+                  '- Tổng bình đã giao: ' + rep.deliveredQty + ' bình',
+                  '- Vỏ rỗng thu về: ' + rep.returnedShells + ' vỏ (Chênh lệch: ' + rep.shellDiff + ')',
+                  '- Tổng doanh thu: ' + formatVND(rep.totalRevenue) + ' (Đã thu: ' + formatVND(rep.cashRevenue) + ' | Công nợ: ' + formatVND(rep.debtRevenue) + ')',
+                  '',
+                  'Chi tiết theo đơn vị:'
+                ].concat(rep.unitRows.map(function (u) {
+                  return '+ ' + u.unitName + ': ' + u.deliveredQty + ' bình, thu ' + u.returnedShells + ' vỏ, doanh thu ' + formatVND(u.totalRevenue) + (u.currentDebt > 0 ? ' (Nợ hiện tại: ' + formatVND(u.currentDebt) + ')' : '');
+                }));
+                copyText(lines.join('\n'), 'Đã sao chép báo cáo tháng QL Nước.');
+              });
+            }
+            const wRepCsv = document.getElementById('water-report-csv-btn');
+            if (wRepCsv) {
+              wRepCsv.addEventListener('click', function () {
+                const m = state.waterReportMonth || 'ALL';
+                const rep = computeWaterMonthlyReport(state.waterData, m);
+                const fields = [
+                  { key: 'unitName', label: 'Đơn vị' }, { key: 'orderCount', label: 'Số đơn' },
+                  { key: 'deliveredQty', label: 'Bình giao' }, { key: 'returnedShells', label: 'Vỏ thu' },
+                  { key: 'totalRevenue', label: 'Doanh thu kỳ' }, { key: 'currentDebt', label: 'Nợ hiện tại' },
+                  { key: 'shellsHeld', label: 'Vỏ đang giữ' }
+                ];
+                const csv = '\uFEFF' + toCsvString(fields, rep.unitRows);
+                downloadTextFile('bao-cao-nuoc-' + m + '.csv', csv, 'text/csv;charset=utf-8');
+                showToast('Đã xuất báo cáo tháng QL Nước ra CSV.');
+              });
+            }
             document.querySelectorAll('[data-water-tab]').forEach(function (btn) {
               btn.addEventListener('click', function () {
                 state.waterTab = btn.getAttribute('data-water-tab');
