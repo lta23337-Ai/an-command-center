@@ -19,37 +19,39 @@
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col lg:flex-row overflow-x-hidden">
 
-  <!-- Auth Lock Screen (Chặn người lạ / chưa cấp quyền) -->
-  <div id="auth-gate" class="fixed inset-0 z-50 bg-slate-900 flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 sm:p-7 space-y-5">
-      <div class="text-center space-y-1.5">
-        <div class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900 text-white font-bold text-base mx-auto">AT</div>
-        <h1 class="text-lg font-bold text-slate-900">App Tổng Điều Hành — Ân</h1>
-        <p class="text-xs text-slate-500">Hệ thống yêu cầu đăng nhập Google và nằm trong danh sách được cấp quyền.</p>
+  <!-- Auth Lock Screen (Chỉ cho phép Đăng nhập Google chính thức) -->
+  <div id="auth-gate" class="fixed inset-0 z-50 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md bg-white/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-200/80 p-7 sm:p-8 space-y-6">
+      <div class="text-center space-y-2.5">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-900 text-white shadow-md mx-auto">
+          <i data-lucide="shield-check" class="w-6 h-6 text-blue-400"></i>
+        </div>
+        <h1 class="text-xl font-bold tracking-tight text-slate-900">Hệ thống Điều hành Nội bộ</h1>
+        <p class="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
+          Đăng nhập bằng tài khoản Google đã được cấp quyền để truy cập không gian làm việc.
+        </p>
       </div>
 
-      <div id="auth-denied-box" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-700 space-y-2">
-        <div class="font-semibold">Từ chối truy cập</div>
-        <p id="auth-denied-msg">Tài khoản này chưa được Ân cấp phép hoặc đã bị tạm khóa.</p>
-        <button id="auth-switch-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium">Đăng xuất / Đổi tài khoản</button>
+      <div id="auth-denied-box" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs text-rose-700 space-y-3 text-center">
+        <div class="font-semibold text-sm text-rose-800">Truy cập bị từ chối</div>
+        <p id="auth-denied-msg" class="leading-relaxed">Tài khoản này chưa được cấp phép hoặc đã bị tạm khóa.</p>
+        <button id="auth-switch-btn" type="button" class="w-full px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium transition shadow-sm">
+          Đăng xuất và chọn tài khoản khác
+        </button>
       </div>
 
       <div id="auth-signin-box" class="space-y-4">
-        <div id="google-btn-wrapper" class="flex flex-col items-center justify-center min-h-[44px]">
+        <div id="google-btn-wrapper" class="flex flex-col items-center justify-center min-h-[48px] py-2">
           <div id="google-signin-btn"></div>
-          <p id="google-client-missing-note" class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 w-full text-center hidden">
-            Chưa cấu hình Google OAuth Client ID. Chủ sở hữu có thể đăng nhập bằng mục kiểm thử bên dưới để vào cấu hình.
+          <p id="google-client-missing-note" class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 w-full text-center hidden">
+            Đang kết nối cổng xác thực Google...
           </p>
         </div>
+      </div>
 
-        <div class="border-t border-slate-200 pt-4 space-y-2.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Kiểm thử phân quyền nhanh</div>
-          <div class="flex gap-2">
-            <input id="test-email-input" type="email" value="lta23337@gmail.com" placeholder="Nhập email để kiểm tra quyền..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />
-            <button id="test-email-login-btn" type="button" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shrink-0">Vào App</button>
-          </div>
-          <p class="text-[11px] text-slate-400">Chỉ email chủ sở hữu hoặc email có trong tab Phân quyền mới mở được dữ liệu.</p>
-        </div>
+      <div class="pt-4 border-t border-slate-100 flex items-center justify-center gap-2 text-[11px] text-slate-400">
+        <i data-lucide="lock" class="w-3.5 h-3.5 text-slate-400"></i>
+        <span>Bảo vệ bằng Google OAuth 2.0 · Quyền truy cập theo danh sách duyệt</span>
       </div>
     </div>
   </div>
@@ -1614,7 +1616,7 @@
         if (!btnWrap) return;
         if (!clientId) {
           btnWrap.innerHTML = '';
-          missingNote.textContent = 'Chưa cấu hình Google OAuth Client ID. Chủ sở hữu có thể đăng nhập bằng mục kiểm thử bên dưới để vào cấu hình.';
+          missingNote.textContent = 'Chưa cấu hình Google OAuth Client ID.';
           missingNote.classList.remove('hidden');
           return;
         }
@@ -1638,7 +1640,7 @@
           window.google.accounts.id.renderButton(btnWrap, { theme: 'outline', size: 'large', width: 280, text: 'signin_with' });
         } else {
           btnWrap.innerHTML = '';
-          missingNote.textContent = 'Đang tải nút Đăng nhập Google... (nếu mở trên GitHub Pages, nút sẽ tự hiện sau 1 giây).';
+          missingNote.textContent = 'Đang kết nối cổng xác thực Google...';
           missingNote.classList.remove('hidden');
           setTimeout(function () {
             if (window.google && window.google.accounts && !isUserAuthorized(state.currentUser && state.currentUser.email, state.accessList)) {
@@ -1672,6 +1674,7 @@
           signinBox.classList.remove('hidden');
           initGoogleSignInButton();
         }
+        if (window.lucide) window.lucide.createIcons();
         return false;
       }
 
@@ -2078,18 +2081,6 @@
         };
         reader.readAsText(file, 'UTF-8');
         e.target.value = '';
-      });
-
-      document.getElementById('test-email-login-btn').addEventListener('click', async function () {
-        const em = normalizeEmail(document.getElementById('test-email-input').value);
-        if (!em) {
-          showToast('Vui lòng nhập địa chỉ email.', 'warning');
-          return;
-        }
-        state.currentUser = { email: em, name: em };
-        saveState();
-        await pullFromGoogleSheets(true);
-        render();
       });
 
       function handleLogout() {
