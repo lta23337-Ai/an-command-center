@@ -132,6 +132,10 @@
             <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Phân quyền Google</span>
           </button>
+          <button id="nav-audit-btn" type="button" data-nav="audit" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left">
+            <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Nhật ký hoạt động</span>
+          </button>
         </nav>
       </div>
     </div>
@@ -619,6 +623,48 @@
         }
       }
 
+      function diffRecordChanges(fields, oldObj, newObj) {
+        if (!oldObj || !newObj) return '';
+        const diffs = [];
+        (fields || []).forEach(function (f) {
+          const before = oldObj[f.key] !== undefined && oldObj[f.key] !== null ? String(oldObj[f.key]) : '';
+          const after = newObj[f.key] !== undefined && newObj[f.key] !== null ? String(newObj[f.key]) : '';
+          if (before !== after) {
+            diffs.push(f.label + ': "' + (before || '-') + '" -> "' + (after || '-') + '"');
+          }
+        });
+        return diffs.join(' | ');
+      }
+
+      function recordAuditLog(auditLogs, currentUser, moduleName, action, summary, details) {
+        const actorEmail = (currentUser && currentUser.email) ? String(currentUser.email) : 'unknown';
+        const actorName = (currentUser && currentUser.name) ? String(currentUser.name) : actorEmail;
+        const now = new Date();
+        const dd = String(now.getDate()).padStart(2, '0');
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const yyyy = now.getFullYear();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const min = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        const entry = {
+          id: 'log-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+          timestamp: dd + '/' + mm + '/' + yyyy + ' ' + hh + ':' + min + ':' + ss,
+          actorEmail: actorEmail,
+          actorName: actorName,
+          moduleName: String(moduleName || ''),
+          action: String(action || ''),
+          summary: String(summary || ''),
+          details: String(details || '')
+        };
+        return [entry].concat(auditLogs || []).slice(0, 500);
+      }
+
+      function logActivity(moduleName, action, summary, details) {
+        state.auditLogs = recordAuditLog(state.auditLogs, state.currentUser, moduleName, action, summary, details);
+        saveState();
+        pushToGoogleSheets(true);
+      }
+
       function buildGoogleSheetsPayload(registry, records, sheetsConfig) {
         return {
           action: 'sync_all',
@@ -644,6 +690,14 @@
             ].concat((state.accessList || []).map(function (u) {
               return [u.email, u.name || '', u.allowed ? 'Có' : 'Không', (u.appIds || []).join(',')];
             }))
+          }, {
+            id: '__audit__',
+            sheetName: 'Nhật ký hoạt động',
+            headers: ['Thời gian', 'Nhân viên (Email)', 'Họ tên', 'Ứng dụng', 'Hành động', 'Nội dung', 'Chi tiết thay đổi'],
+            keys: ['timestamp', 'actorEmail', 'actorName', 'moduleName', 'action', 'summary', 'details'],
+            rows: (state.auditLogs || []).slice(0, 200).map(function (l) {
+              return [l.timestamp, l.actorEmail, l.actorName, l.moduleName, l.action, l.summary, l.details];
+            })
           }])
         };
       }
@@ -681,6 +735,21 @@
             });
           });
           nextRecords.__accessList__ = parsedAcl;
+        }
+        const auditMod = payload.modules.find(function (m) { return m.sheetName === 'Nhật ký hoạt động'; });
+        if (auditMod && Array.isArray(auditMod.rows)) {
+          nextRecords.__auditLogs__ = auditMod.rows.map(function (r, idx) {
+            return {
+              id: 'gs-log-' + idx,
+              timestamp: String(r[0] || ''),
+              actorEmail: String(r[1] || ''),
+              actorName: String(r[2] || ''),
+              moduleName: String(r[3] || ''),
+              action: String(r[4] || ''),
+              summary: String(r[5] || ''),
+              details: String(r[6] || '')
+            };
+          });
         }
         return nextRecords;
       }
@@ -864,7 +933,10 @@
         currentUser: null,
         accessList: [],
         waterTab: 'overview',
-        waterData: createSampleWaterData()
+        waterData: createSampleWaterData(),
+        auditLogs: [],
+        auditActorFilter: 'ALL',
+        auditModuleFilter: 'ALL'
       };
 
       let pendingCsvTargetAppId = null;
@@ -883,6 +955,7 @@
             if (Array.isArray(parsed.accessList)) state.accessList = parsed.accessList;
             if (parsed.currentUser) state.currentUser = parsed.currentUser;
             if (parsed.waterData && Array.isArray(parsed.waterData.units)) state.waterData = parsed.waterData;
+            if (Array.isArray(parsed.auditLogs)) state.auditLogs = parsed.auditLogs;
             if (!state.registry.some(function (a) { return a.id === 'water'; })) {
               const defWater = createDefaultRegistry().find(function (a) { return a.id === 'water'; });
               if (defWater) state.registry.push(defWater);
@@ -903,7 +976,8 @@
             authConfig: state.authConfig,
             accessList: state.accessList,
             currentUser: state.currentUser,
-            waterData: state.waterData
+            waterData: state.waterData,
+            auditLogs: state.auditLogs
           }));
         } catch (e) {
           // Bỏ qua lỗi quota hoặc sandbox
@@ -1625,6 +1699,7 @@
             saveState();
             closeModal();
             render();
+            logActivity('Quản lý Nước 20L', isEdit ? 'Chỉnh sửa đơn' : 'Tạo đơn giao', (isEdit ? existingOrder.code + ' · ' : '') + payload.deliveredQty + ' bình -> ' + (state.waterData.orders[0] ? state.waterData.orders[0].unitName : ''), 'Thu vỏ: ' + payload.returnedShells + ' | Đơn giá: ' + payload.unitPrice + ' | TT: ' + payload.paymentMethod);
             showToast(isEdit ? 'Đã cập nhật đơn giao và tự động điều chỉnh kho, công nợ.' : 'Đã tạo đơn giao hàng và cập nhật kho, công nợ.');
           } catch (err) {
             showToast(err.message, 'error');
@@ -1705,6 +1780,7 @@
           saveState();
           closeModal();
           render();
+          logActivity('Quản lý Nước 20L', isEdit ? 'Sửa đơn vị' : 'Thêm đơn vị', String(fd.get('name')).trim(), 'Giá: ' + fd.get('price') + ' | Nhóm: ' + finalCat);
           showToast(isEdit ? 'Đã cập nhật thông tin đơn vị.' : 'Đã thêm đơn vị mới.');
         });
       }
@@ -1738,6 +1814,7 @@
           saveState();
           closeModal();
           render();
+          logActivity('Quản lý Nước 20L', 'Thu nợ / Trả vỏ', unit.name, 'Thu tiền: ' + formatVND(fd.get('paidAmount')) + ' | Thu vỏ: ' + fd.get('returnedShells'));
           showToast('Đã cập nhật thu nợ và thu hồi vỏ bình.');
         });
       }
@@ -1774,6 +1851,7 @@
             saveState();
             closeModal();
             render();
+            logActivity('Quản lý Nước 20L', 'Điều chỉnh kho', fd.get('actionType'), 'SL: ' + fd.get('qty') + (fd.get('note') ? ' | ' + fd.get('note') : ''));
             showToast('Đã cập nhật kho bình nước.');
           } catch (err) {
             showToast(err.message, 'error');
@@ -2062,6 +2140,90 @@
           '</div>';
       }
 
+      function renderAuditView() {
+        const currentEmail = state.currentUser ? state.currentUser.email : '';
+        if (!isOwner(currentEmail)) {
+          return '<div class="bg-white p-6 rounded-xl border border-slate-200 text-xs text-rose-600">Chỉ chủ sở hữu (' + escapeHtml(OWNER_EMAIL) + ') mới có quyền xem nhật ký hoạt động nhân viên.</div>';
+        }
+        const logs = state.auditLogs || [];
+        const actors = Array.from(new Set(logs.map(function (l) { return l.actorEmail; }).filter(Boolean)));
+        const modules = Array.from(new Set(logs.map(function (l) { return l.moduleName; }).filter(Boolean)));
+        const q = (state.searchQuery || '').trim().toLowerCase();
+
+        const filtered = logs.filter(function (l) {
+          if (state.auditActorFilter !== 'ALL' && l.actorEmail !== state.auditActorFilter) return false;
+          if (state.auditModuleFilter !== 'ALL' && l.moduleName !== state.auditModuleFilter) return false;
+          if (q) {
+            return (l.actorEmail + ' ' + l.actorName + ' ' + l.moduleName + ' ' + l.action + ' ' + l.summary + ' ' + l.details).toLowerCase().indexOf(q) !== -1;
+          }
+          return true;
+        });
+
+        const toolbar = '' +
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+            '<div class="flex flex-wrap items-center gap-2 flex-1">' +
+              '<input id="audit-search" type="text" value="' + escapeHtml(state.searchQuery) + '" placeholder="Tìm theo nhân viên, nội dung thay đổi..." class="flex-1 min-w-[180px] max-w-xs px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '<select id="audit-actor-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                '<option value="ALL"' + (state.auditActorFilter === 'ALL' ? ' selected' : '') + '>Tất cả nhân viên</option>' +
+                actors.map(function (a) { return '<option value="' + escapeHtml(a) + '"' + (state.auditActorFilter === a ? ' selected' : '') + '>' + escapeHtml(a) + '</option>'; }).join('') +
+              '</select>' +
+              '<select id="audit-module-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                '<option value="ALL"' + (state.auditModuleFilter === 'ALL' ? ' selected' : '') + '>Tất cả ứng dụng</option>' +
+                modules.map(function (m) { return '<option value="' + escapeHtml(m) + '"' + (state.auditModuleFilter === m ? ' selected' : '') + '>' + escapeHtml(m) + '</option>'; }).join('') +
+              '</select>' +
+            '</div>' +
+            '<button id="audit-export-csv-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">' +
+              '<i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Xuất Excel (CSV)' +
+            '</button>' +
+          '</div>';
+
+        if (filtered.length === 0) {
+          return toolbar + '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Chưa có lịch sử hoạt động nào khớp với bộ lọc.</div>';
+        }
+
+        const table = '' +
+          '<div class="hidden md:block bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+            '<div class="overflow-x-auto">' +
+              '<table class="w-full text-left border-collapse">' +
+                '<thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">' +
+                  '<th class="px-4 py-3">Thời gian</th>' +
+                  '<th class="px-4 py-3">Nhân viên</th>' +
+                  '<th class="px-4 py-3">Ứng dụng</th>' +
+                  '<th class="px-4 py-3">Hành động</th>' +
+                  '<th class="px-4 py-3">Nội dung</th>' +
+                  '<th class="px-4 py-3">Chi tiết thay đổi</th>' +
+                '</tr></thead>' +
+                '<tbody class="divide-y divide-slate-100 text-xs">' +
+                  filtered.map(function (l) {
+                    return '<tr class="hover:bg-slate-50/80">' +
+                      '<td class="px-4 py-3 whitespace-nowrap text-slate-500">' + escapeHtml(l.timestamp) + '</td>' +
+                      '<td class="px-4 py-3 whitespace-nowrap"><div class="font-medium text-slate-900">' + escapeHtml(l.actorName) + '</div><div class="text-[11px] text-slate-400">' + escapeHtml(l.actorEmail) + '</div></td>' +
+                      '<td class="px-4 py-3 whitespace-nowrap text-slate-700">' + escapeHtml(l.moduleName) + '</td>' +
+                      '<td class="px-4 py-3 whitespace-nowrap"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700">' + escapeHtml(l.action) + '</span></td>' +
+                      '<td class="px-4 py-3 font-medium text-slate-800">' + escapeHtml(l.summary) + '</td>' +
+                      '<td class="px-4 py-3 text-slate-600 max-w-md">' + escapeHtml(l.details || '-') + '</td>' +
+                    '</tr>';
+                  }).join('') +
+                '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>';
+
+        const cards = '' +
+          '<div class="md:hidden space-y-3">' +
+            filtered.map(function (l) {
+              return '<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs">' +
+                '<div class="flex justify-between text-[11px] text-slate-400"><span>' + escapeHtml(l.timestamp) + '</span><span>' + escapeHtml(l.moduleName) + '</span></div>' +
+                '<div class="font-semibold text-slate-900">' + escapeHtml(l.actorEmail) + ' · ' + escapeHtml(l.action) + '</div>' +
+                '<div class="text-slate-800">' + escapeHtml(l.summary) + '</div>' +
+                (l.details ? '<div class="text-[11px] text-slate-500 bg-slate-50 p-2 rounded">' + escapeHtml(l.details) + '</div>' : '') +
+              '</div>';
+            }).join('') +
+          '</div>';
+
+        return toolbar + table + cards;
+      }
+
       // --- Modals ---
       function openAddSubAppModal() {
         const html = '' +
@@ -2212,6 +2374,8 @@
           saveState();
           closeModal();
           render();
+          const diffTxt = isEdit ? diffRecordChanges(app.fields, existingRecord, record) : app.fields.map(function(f){return f.label + ': ' + (record[f.key] || '-');}).slice(0,3).join(' | ');
+          logActivity(app.name, isEdit ? 'Chỉnh sửa' : 'Thêm mới', (isEdit ? 'Sửa bản ghi: ' : 'Thêm bản ghi: ') + (record[app.fields[0].key] || record.id), diffTxt);
           showToast(isEdit ? 'Đã cập nhật bản ghi.' : 'Đã thêm bản ghi mới.');
         });
       }
@@ -2240,6 +2404,7 @@
           saveState();
           closeModal();
           render();
+          logActivity('Quản lý vật chất & Kho', isIn ? 'Nhập kho' : 'Xuất kho', item.itemName, (isIn ? '+' : '-') + amount + ' ' + item.unit);
           showToast((isIn ? 'Đã nhập +' : 'Đã xuất -') + amount + ' ' + item.unit);
         });
       }
@@ -2374,6 +2539,10 @@
             state.accessList = nextRecords.__accessList__;
             delete nextRecords.__accessList__;
           }
+          if (Array.isArray(nextRecords.__auditLogs__)) {
+            state.auditLogs = nextRecords.__auditLogs__;
+            delete nextRecords.__auditLogs__;
+          }
           Object.keys(nextRecords).forEach(function (appId) {
             state.records[appId] = nextRecords[appId];
           });
@@ -2465,6 +2634,8 @@
 
         const accessBtn = document.getElementById('nav-access-btn');
         if (accessBtn) accessBtn.classList.toggle('hidden', !ownerMode);
+        const auditBtn = document.getElementById('nav-audit-btn');
+        if (auditBtn) auditBtn.classList.toggle('hidden', !ownerMode);
         ['sidebar-add-app-btn', 'topbar-add-app-btn', 'mobile-add-app-btn'].forEach(function (bid) {
           const el = document.getElementById(bid);
           if (el) el.classList.toggle('hidden', !ownerMode);
@@ -2541,7 +2712,7 @@
             }
             document.querySelectorAll('[data-water-settle]').forEach(function (btn) {
               btn.addEventListener('click', function () {
-                state.waterData = settleWaterOrderDebt(state.waterData, btn.getAttribute('data-water-settle'), 'Chuyển khoản');
+                const sOid = btn.getAttribute('data-water-settle'); const sOrd = state.waterData.orders.find(function(x){return x.id===sOid;}); state.waterData = settleWaterOrderDebt(state.waterData, sOid, 'Chuyển khoản'); if(sOrd) logActivity('Quản lý Nước 20L', 'Thu tiền đơn', sOrd.code + ' - ' + sOrd.unitName, formatVND(sOrd.totalAmount));
                 saveState(); render(); showToast('Đã xác nhận thu tiền đơn công nợ.');
               });
             });
@@ -2549,7 +2720,7 @@
               btn.addEventListener('click', function () {
                 const oid = btn.getAttribute('data-water-del-order');
                 openConfirmModal('Xóa đơn giao', 'Ân chắc chắn muốn xóa đơn giao này?', function () {
-                  state.waterData.orders = state.waterData.orders.filter(function (o) { return o.id !== oid; });
+                  const dOrd = state.waterData.orders.find(function(x){return x.id===oid;}); state.waterData.orders = state.waterData.orders.filter(function (o) { return o.id !== oid; }); if(dOrd) logActivity('Quản lý Nước 20L', 'Xóa đơn', dOrd.code + ' - ' + dOrd.unitName, formatVND(dOrd.totalAmount));
                   saveState(); render(); showToast('Đã xóa đơn giao.');
                 });
               });
@@ -2667,7 +2838,9 @@
             btn.addEventListener('click', function () {
               const recId = btn.getAttribute('data-del-record');
               openConfirmModal('Xóa bản ghi', 'Ân có chắc chắn muốn xóa bản ghi này không?', function () {
+                const delTarget = (state.records[app.id] || []).find(function (r) { return r.id === recId; });
                 state.records[app.id] = (state.records[app.id] || []).filter(function (r) { return r.id !== recId; });
+                logActivity(app.name, 'Xóa', 'Xóa bản ghi: ' + (delTarget ? (delTarget[app.fields[0].key] || recId) : recId), '');
                 saveState();
                 render();
                 showToast('Đã xóa bản ghi.');
@@ -2772,6 +2945,10 @@
                 state.accessList = nextRecords.__accessList__;
                 delete nextRecords.__accessList__;
               }
+              if (Array.isArray(nextRecords.__auditLogs__)) {
+                state.auditLogs = nextRecords.__auditLogs__;
+                delete nextRecords.__auditLogs__;
+              }
               Object.keys(nextRecords).forEach(function (appId) {
                 state.records[appId] = nextRecords[appId];
               });
@@ -2870,7 +3047,44 @@
               showToast('Đã xóa ' + targetEmail + ' khỏi danh sách.'); pushToGoogleSheets(true);
             });
           });
+        } else if (state.activeNav === 'audit') {
+          titleEl.textContent = 'Nhật ký hoạt động nhân viên';
+          subtitleEl.textContent = 'Theo dõi nhân viên nào đã thao tác và chi tiết thông tin đã thay đổi.';
+          mobileSubEl.textContent = 'Nhật ký';
+          mainView.innerHTML = renderAuditView();
+
+          const aSearch = document.getElementById('audit-search');
+          if (aSearch) {
+            aSearch.addEventListener('input', function (e) {
+              state.searchQuery = e.target.value;
+              render();
+              const r = document.getElementById('audit-search');
+              if (r) { r.focus(); r.setSelectionRange(r.value.length, r.value.length); }
+            });
+          }
+          const aActor = document.getElementById('audit-actor-filter');
+          if (aActor) aActor.addEventListener('change', function (e) { state.auditActorFilter = e.target.value; render(); });
+          const aMod = document.getElementById('audit-module-filter');
+          if (aMod) aMod.addEventListener('change', function (e) { state.auditModuleFilter = e.target.value; render(); });
+          const aCsv = document.getElementById('audit-export-csv-btn');
+          if (aCsv) {
+            aCsv.addEventListener('click', function () {
+              const fields = [
+                { key: 'timestamp', label: 'Thời gian' },
+                { key: 'actorEmail', label: 'Nhân viên (Email)' },
+                { key: 'actorName', label: 'Họ tên' },
+                { key: 'moduleName', label: 'Ứng dụng' },
+                { key: 'action', label: 'Hành động' },
+                { key: 'summary', label: 'Nội dung' },
+                { key: 'details', label: 'Chi tiết thay đổi' }
+              ];
+              const csv = toCsvString(fields, state.auditLogs || []);
+              downloadFile('nhat-ky-hoat-dong-' + new Date().toISOString().slice(0, 10) + '.csv', csv, 'text/csv;charset=utf-8;');
+              showToast('Đã xuất file CSV nhật ký hoạt động.');
+            });
+          }
         }
+
 
         if (window.lucide) window.lucide.createIcons();
       }
