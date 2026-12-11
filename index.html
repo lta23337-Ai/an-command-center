@@ -296,6 +296,16 @@
               { key: 'totalAmount', label: 'Thành tiền', type: 'number', required: true },
               { key: 'paymentMethod', label: 'Thanh toán', type: 'text', required: true }
             ]
+          },
+          {
+            id: 'finance',
+            name: 'Quản lý Thu Chi',
+            description: 'Theo dõi sổ quỹ thu chi, số dư tồn quỹ, chứng từ và báo cáo tài chính công ty.',
+            badgeColor: 'amber',
+            isCore: true,
+            isFinanceApp: true,
+            enabled: true,
+            fields: []
           }
         ];
       }
@@ -317,6 +327,132 @@
             { id: 'i-2', sku: 'VT-002', itemName: 'Tem nhãn mã vạch', unit: 'Cuộn', quantity: 6, minStock: 10, note: 'Cần đặt bổ sung' },
             { id: 'i-3', sku: 'VT-003', itemName: 'Băng keo niêm phong', unit: 'Cuộn', quantity: 35, minStock: 20, note: 'Đủ dùng 3 tuần' }
           ]
+        };
+      }
+
+      function createSampleFinanceData() {
+        return {
+          unitName: 'Công ty / Văn phòng điều hành',
+          openingBalance: 10000000,
+          transactions: [
+            { id: 'ft-1', date: '2026-12-11', type: 'Thu', docNo: 'PT-012', category: 'Thu bán hàng', content: 'Thu tiền giao nước 20L đợt 1 tháng 12', partner: 'Văn phòng Hoàng Gia', amount: 4500000, paymentMethod: 'Chuyển khoản', note: 'Đã đối soát ngân hàng', createdBy: 'Ân' },
+            { id: 'ft-2', date: '2026-12-10', type: 'Chi', docNo: 'PC-028', category: 'Mua vật tư / Hàng hóa', content: 'Nhập lô bình 20L tinh khiết & tem niêm phong', partner: 'Nhà máy Nước Sạch', amount: 2800000, paymentMethod: 'Chuyển khoản', note: '', createdBy: 'Quốc Bảo' },
+            { id: 'ft-3', date: '2026-12-08', type: 'Chi', docNo: 'PC-027', category: 'Văn phòng phẩm', content: 'Mua 5 ram giấy A4, mực in hóa đơn', partner: 'VPP Hồng Hà', amount: 650000, paymentMethod: 'Tiền mặt', note: 'Có hóa đơn bán lẻ', createdBy: 'Minh Anh' },
+            { id: 'ft-4', date: '2026-11-28', type: 'Thu', docNo: 'PT-011', category: 'Thu công nợ', content: 'Thu công nợ tháng 11 đối tác', partner: 'Xưởng Cơ Khí Bình Minh', amount: 5200000, paymentMethod: 'Chuyển khoản', note: '', createdBy: 'Ân' },
+            { id: 'ft-5', date: '2026-11-20', type: 'Chi', docNo: 'PC-026', category: 'Vận chuyển / Giao hàng', content: 'Chi phí xăng xe & bảo dưỡng xe tải nhỏ', partner: 'Gara Minh Phát', amount: 1450000, paymentMethod: 'Tiền mặt', note: '', createdBy: 'Quốc Bảo' }
+          ]
+        };
+      }
+
+      function computeFinanceSummary(financeData, periodMonth) {
+        const fd = financeData || { openingBalance: 0, transactions: [] };
+        const baseOpening = Number(fd.openingBalance) || 0;
+        const txs = Array.isArray(fd.transactions) ? fd.transactions.slice() : [];
+        txs.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+
+        const monthMap = {};
+        const months = [];
+        let allThu = 0, allChi = 0;
+        txs.forEach(function (t) {
+          const amt = Number(t.amount) || 0;
+          const mKey = String(t.date || '').slice(0, 7) || 'Khác';
+          if (!monthMap[mKey]) {
+            monthMap[mKey] = { month: mKey, thu: 0, chi: 0, count: 0 };
+            months.push(mKey);
+          }
+          monthMap[mKey].count++;
+          if (t.type === 'Thu') { allThu += amt; monthMap[mKey].thu += amt; }
+          else { allChi += amt; monthMap[mKey].chi += amt; }
+        });
+
+        let running = baseOpening;
+        const monthlyRows = months.map(function (mKey) {
+          const row = monthMap[mKey];
+          const open = running;
+          const diff = row.thu - row.chi;
+          const close = open + diff;
+          running = close;
+          return { month: mKey, opening: open, thu: row.thu, chi: row.chi, diff: diff, closing: close, count: row.count };
+        });
+
+        let openingForPeriod = baseOpening;
+        let periodThu = allThu, periodChi = allChi, periodCount = txs.length;
+        if (periodMonth && periodMonth !== 'ALL') {
+          const found = monthlyRows.find(function (r) { return r.month === periodMonth; });
+          if (found) {
+            openingForPeriod = found.opening;
+            periodThu = found.thu;
+            periodChi = found.chi;
+            periodCount = found.count;
+          } else {
+            openingForPeriod = running;
+            periodThu = 0;
+            periodChi = 0;
+            periodCount = 0;
+          }
+        }
+
+        return {
+          baseOpening: baseOpening,
+          openingForPeriod: openingForPeriod,
+          totalThu: periodThu,
+          totalChi: periodChi,
+          diff: periodThu - periodChi,
+          closingBalance: openingForPeriod + periodThu - periodChi,
+          allThu: allThu,
+          allChi: allChi,
+          allClosing: baseOpening + allThu - allChi,
+          count: periodCount,
+          totalCount: txs.length,
+          months: months,
+          monthlyRows: monthlyRows
+        };
+      }
+
+      function parseQuickFinanceText(text) {
+        const raw = String(text || '').trim();
+        const lower = raw.toLowerCase();
+        let type = 'Chi';
+        if (/\b(thu|nhận tiền|nộp quỹ|thu tiền|thu quỹ|thu nợ)\b/i.test(lower) && !/\b(chi|mua|trả|thanh toán)\b/i.test(lower)) {
+          type = 'Thu';
+        } else if (/^thu\b/i.test(lower)) {
+          type = 'Thu';
+        }
+        let amount = 0;
+        const trMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)\b/);
+        const kMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*k\b/);
+        const numMatch = raw.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,})\s*(?:đ|vnđ|vnd)?/i);
+        if (trMatch) {
+          amount = Math.round(Number(trMatch[1].replace(',', '.')) * 1000000);
+        } else if (kMatch) {
+          amount = Math.round(Number(kMatch[1].replace(',', '.')) * 1000);
+        } else if (numMatch) {
+          amount = Number(numMatch[1].replace(/[.,]/g, '')) || 0;
+        }
+        let paymentMethod = 'Tiền mặt';
+        if (/(chuyển khoản|ck\b|vietcombank|techcombank|mb\b|acb|bidv|bank)/i.test(lower)) {
+          paymentMethod = 'Chuyển khoản';
+        }
+        let category = type === 'Thu' ? 'Thu bán hàng' : 'Khác';
+        if (type === 'Thu') {
+          if (/quỹ/i.test(lower)) category = 'Quỹ nội bộ';
+          else if (/nợ/i.test(lower)) category = 'Thu công nợ';
+        } else {
+          if (/(giấy|vpp|văn phòng phẩm|bút|mực)/i.test(lower)) category = 'Văn phòng phẩm';
+          else if (/(tiếp khách|cà phê|ăn|nhậu|nhà hàng)/i.test(lower)) category = 'Tiếp khách';
+          else if (/(xăng|xe|giao hàng|vận chuyển|ship)/i.test(lower)) category = 'Vận chuyển / Giao hàng';
+          else if (/(điện|nước|mặt bằng|thuê|internet|wifi)/i.test(lower)) category = 'Điện nước / Mặt bằng';
+          else if (/(lương|thưởng|phụ cấp)/i.test(lower)) category = 'Lương / Thưởng';
+          else if (/(sửa|bảo trì|điều hòa|máy)/i.test(lower)) category = 'Sửa chữa / Bảo trì';
+          else if (/(nhập|vật tư|hàng|bình)/i.test(lower)) category = 'Mua vật tư / Hàng hóa';
+        }
+        return {
+          date: new Date().toISOString().slice(0, 10),
+          type: type,
+          category: category,
+          amount: amount,
+          paymentMethod: paymentMethod,
+          content: raw
         };
       }
 
@@ -699,7 +835,8 @@
 
       function buildGoogleSheetsPayload(registry, records, sheetsConfig) {
         const wd = (typeof state !== 'undefined' && state.waterData) ? state.waterData : { units: [], bottles: [], orders: [], stockLogs: [] };
-        const standardModules = registry.filter(function (app) { return !app.isWaterApp; }).map(function (app) {
+        const fd = (typeof state !== 'undefined' && state.financeData) ? state.financeData : { unitName: 'Công ty', openingBalance: 0, transactions: [] };
+        const standardModules = registry.filter(function (app) { return !app.isWaterApp && !app.isFinanceApp; }).map(function (app) {
           return {
             id: app.id,
             sheetName: app.name,
@@ -773,6 +910,20 @@
             rows: customApps.map(function (a) {
               return [a.id, a.name, a.description || '', a.badgeColor || 'slate', a.enabled !== false ? 'Có' : 'Không', JSON.stringify(a.fields || [])];
             })
+          }, {
+            id: '__finance_tx__',
+            sheetName: 'Thu Chi - Giao dịch',
+            headers: ['ID', 'Ngày', 'Loại GD', 'Số CT/HĐ', 'Danh mục', 'Nội dung', 'Đơn vị liên quan', 'Số tiền', 'Thanh toán', 'Ghi chú', 'Người lập'],
+            keys: ['id', 'date', 'type', 'docNo', 'category', 'content', 'partner', 'amount', 'paymentMethod', 'note', 'createdBy'],
+            rows: (fd.transactions || []).map(function (t) {
+              return [t.id, t.date, t.type, t.docNo || '', t.category || '', t.content || '', t.partner || '', Number(t.amount) || 0, t.paymentMethod || 'Tiền mặt', t.note || '', t.createdBy || ''];
+            })
+          }, {
+            id: '__finance_meta__',
+            sheetName: 'Thu Chi - Cấu hình',
+            headers: ['Tên đơn vị', 'Số dư ban đầu'],
+            keys: ['unitName', 'openingBalance'],
+            rows: [[fd.unitName || 'Công ty', Number(fd.openingBalance) || 0]]
           }])
         };
       }
@@ -810,7 +961,7 @@
           nextRecords.__customRegistry__ = customApps;
         }
         payload.modules.forEach(function (mod) {
-          const app = effectiveRegistry.find(function (a) { return !a.isWaterApp && (a.id === mod.id || a.name === mod.sheetName); });
+          const app = effectiveRegistry.find(function (a) { return !a.isWaterApp && !a.isFinanceApp && (a.id === mod.id || a.name === mod.sheetName); });
           if (!app || !Array.isArray(mod.rows)) return;
           nextRecords[app.id] = mod.rows.map(function (rowArr, idx) {
             const obj = { id: 'gs-' + app.id + '-' + Date.now() + '-' + idx };
@@ -907,6 +1058,29 @@
                 actionLabel: String(r[3] || ''),
                 qty: Number(r[4]) || 0,
                 note: String(r[5] || '')
+              };
+            }) : null
+          };
+        }
+        const finTxMod = payload.modules.find(function (m) { return m.id === '__finance_tx__' || m.sheetName === 'Thu Chi - Giao dịch'; });
+        const finMetaMod = payload.modules.find(function (m) { return m.id === '__finance_meta__' || m.sheetName === 'Thu Chi - Cấu hình'; });
+        if (finTxMod || finMetaMod) {
+          nextRecords.__financeData__ = {
+            unitName: (finMetaMod && finMetaMod.rows && finMetaMod.rows[0]) ? String(finMetaMod.rows[0][0] || 'Công ty') : null,
+            openingBalance: (finMetaMod && finMetaMod.rows && finMetaMod.rows[0]) ? (Number(finMetaMod.rows[0][1]) || 0) : null,
+            transactions: finTxMod && Array.isArray(finTxMod.rows) ? finTxMod.rows.map(function (r, idx) {
+              return {
+                id: String(r[0] || ('ft-' + idx)),
+                date: extractIsoDateOnly(String(r[1] || '')),
+                type: String(r[2] || 'Chi'),
+                docNo: String(r[3] || ''),
+                category: String(r[4] || ''),
+                content: String(r[5] || ''),
+                partner: String(r[6] || ''),
+                amount: Number(r[7]) || 0,
+                paymentMethod: String(r[8] || 'Tiền mặt'),
+                note: String(r[9] || ''),
+                createdBy: String(r[10] || '')
               };
             }) : null
           };
@@ -1213,7 +1387,15 @@
         auditLogs: [],
         auditActorFilter: 'ALL',
         auditModuleFilter: 'ALL',
-        tasksViewMode: 'list'
+        tasksViewMode: 'list',
+        financeTab: 'ledger',
+        financeMonthFilter: 'ALL',
+        financeTypeFilter: 'ALL',
+        financeCatFilter: 'ALL',
+        financeReportPeriod: 'ALL',
+        financeCatBreakdownType: 'Chi',
+        financeQuickDraft: null,
+        financeData: createSampleFinanceData()
       };
 
       let pendingCsvTargetAppId = null;
@@ -1232,11 +1414,16 @@
             if (Array.isArray(parsed.accessList)) state.accessList = parsed.accessList;
             if (parsed.currentUser) state.currentUser = parsed.currentUser;
             if (parsed.waterData && Array.isArray(parsed.waterData.units)) state.waterData = parsed.waterData;
+            if (parsed.financeData && Array.isArray(parsed.financeData.transactions)) state.financeData = parsed.financeData;
             if (Array.isArray(parsed.auditLogs)) state.auditLogs = parsed.auditLogs;
             const tApp = state.registry.find(function (a) { return a.id === 'tasks'; });
             if (tApp && Array.isArray(tApp.fields)) {
               if (!tApp.fields.some(function (f) { return f.key === 'progress'; })) tApp.fields.push({ key: 'progress', label: 'Tiến độ (%)', type: 'number', required: false });
               if (!tApp.fields.some(function (f) { return f.key === 'progressNote'; })) tApp.fields.push({ key: 'progressNote', label: 'Ghi chú tiến độ', type: 'text', required: false });
+            }
+            if (!state.registry.some(function (a) { return a.id === 'finance'; })) {
+              const defFin = createDefaultRegistry().find(function (a) { return a.id === 'finance'; });
+              if (defFin) state.registry.push(defFin);
             }
             if (!state.registry.some(function (a) { return a.id === 'water'; })) {
               const defWater = createDefaultRegistry().find(function (a) { return a.id === 'water'; });
@@ -1713,6 +1900,384 @@
           '</div>';
 
         return toolbarHtml + tableHtml + cardsHtml;
+      }
+
+      // --- Render Quản lý Thu Chi Sub-App ---
+      const FINANCE_CATEGORIES = {
+        Thu: ['Thu bán hàng', 'Thu công nợ', 'Quỹ nội bộ', 'Thu khác'],
+        Chi: ['Văn phòng phẩm', 'Mua vật tư / Hàng hóa', 'Tiếp khách', 'Vận chuyển / Giao hàng', 'Điện nước / Mặt bằng', 'Lương / Thưởng', 'Sửa chữa / Bảo trì', 'Khác']
+      };
+
+      function renderFinanceModule() {
+        const fd = state.financeData || createSampleFinanceData();
+        const tab = state.financeTab || 'ledger';
+        const txs = (fd.transactions || []).slice().sort(function (a, b) {
+          return String(b.date || '').localeCompare(String(a.date || ''));
+        });
+        const summary = computeFinanceSummary(fd, 'ALL');
+        const months = summary.months.slice().sort().reverse();
+        const allCats = FINANCE_CATEGORIES.Thu.concat(FINANCE_CATEGORIES.Chi);
+
+        const headerAndKpis = '' +
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-4">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+              '<div>' +
+                '<div class="flex items-center gap-2">' +
+                  '<h2 class="text-base font-bold text-slate-900">Quản Lý Thu Chi Nội Bộ</h2>' +
+                  '<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">' + escapeHtml(fd.unitName || 'Công ty') + '</span>' +
+                '</div>' +
+                '<p class="text-xs text-slate-500 mt-0.5">Theo dõi sổ quỹ thu chi, số dư tồn quỹ, nhập nhanh chứng từ và báo cáo đối soát theo tháng.</p>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<button id="fin-opening-btn" type="button" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">Số dư đầu: ' + formatVND(fd.openingBalance || 0) + '</button>' +
+                '<button id="fin-add-tx-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-sm">+ Thêm Chứng Từ</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex flex-wrap gap-2 border-t border-slate-100 pt-3">' +
+              '<button type="button" data-fin-tab="ledger" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (tab === 'ledger' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">Sổ Quỹ (' + txs.length + ')</button>' +
+              '<button type="button" data-fin-tab="quick" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (tab === 'quick' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">Nhập Nhanh (Bóc tách)</button>' +
+              '<button type="button" data-fin-tab="reports" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (tab === 'reports' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">Báo Cáo Tháng</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Số dư tồn quỹ</div><div class="text-xl font-bold text-slate-900 mt-1">' + formatVND(summary.allClosing) + '</div><div class="text-[11px] text-slate-500 mt-0.5">Đầu kỳ gốc: ' + formatVND(summary.baseOpening) + '</div></div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Tổng các khoản thu</div><div class="text-xl font-bold text-emerald-600 mt-1">+' + formatVND(summary.allThu) + '</div><div class="text-[11px] text-slate-500 mt-0.5">Đã ghi nhận vào quỹ</div></div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Tổng các khoản chi</div><div class="text-xl font-bold text-rose-600 mt-1">-' + formatVND(summary.allChi) + '</div><div class="text-[11px] text-slate-500 mt-0.5">Tổng chi phí phát sinh</div></div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Chứng từ đã lập</div><div class="text-xl font-bold text-blue-600 mt-1">' + txs.length + ' chứng từ</div><div class="text-[11px] text-slate-500 mt-0.5">Đồng bộ Google Sheets</div></div>' +
+          '</div>';
+
+        let bodyHtml = '';
+        if (tab === 'ledger') {
+          const q = (state.searchQuery || '').trim().toLowerCase();
+          const mF = state.financeMonthFilter || 'ALL';
+          const tF = state.financeTypeFilter || 'ALL';
+          const cF = state.financeCatFilter || 'ALL';
+          const filtered = txs.filter(function (t) {
+            if (mF !== 'ALL' && String(t.date || '').slice(0, 7) !== mF) return false;
+            if (tF !== 'ALL' && t.type !== tF) return false;
+            if (cF !== 'ALL' && t.category !== cF) return false;
+            if (q) {
+              return (String(t.content || '') + ' ' + String(t.partner || '') + ' ' + String(t.docNo || '') + ' ' + String(t.category || '')).toLowerCase().indexOf(q) !== -1;
+            }
+            return true;
+          });
+          let fThu = 0, fChi = 0;
+          filtered.forEach(function (t) {
+            if (t.type === 'Thu') fThu += Number(t.amount) || 0;
+            else fChi += Number(t.amount) || 0;
+          });
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">' +
+              '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                '<div class="flex flex-wrap items-center gap-2 flex-1">' +
+                  '<input id="fin-search-input" type="text" value="' + escapeHtml(state.searchQuery) + '" placeholder="Tìm nội dung, đối tác, số HĐ..." class="px-3 py-2 text-xs rounded-lg border border-slate-200 min-w-[180px] flex-1 max-w-xs focus:outline-none focus:border-blue-500" />' +
+                  '<select id="fin-month-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                    '<option value="ALL"' + (mF === 'ALL' ? ' selected' : '') + '>Tất cả các tháng</option>' +
+                    months.map(function (m) {
+                      const p = m.split('-');
+                      return '<option value="' + escapeHtml(m) + '"' + (mF === m ? ' selected' : '') + '>Tháng ' + p[1] + '/' + p[0] + '</option>';
+                    }).join('') +
+                  '</select>' +
+                  '<select id="fin-type-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                    '<option value="ALL"' + (tF === 'ALL' ? ' selected' : '') + '>Thu &amp; Chi</option>' +
+                    '<option value="Thu"' + (tF === 'Thu' ? ' selected' : '') + '>Chỉ Khoản Thu</option>' +
+                    '<option value="Chi"' + (tF === 'Chi' ? ' selected' : '') + '>Chỉ Khoản Chi</option>' +
+                  '</select>' +
+                  '<select id="fin-cat-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                    '<option value="ALL"' + (cF === 'ALL' ? ' selected' : '') + '>Mọi danh mục</option>' +
+                    allCats.map(function (c) {
+                      return '<option value="' + escapeHtml(c) + '"' + (cF === c ? ' selected' : '') + '>' + escapeHtml(c) + '</option>';
+                    }).join('') +
+                  '</select>' +
+                '</div>' +
+                '<button id="fin-export-csv-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">Xuất Excel (CSV)</button>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">' +
+                '<span class="text-slate-600">Đang hiển thị: <strong>' + filtered.length + '</strong> chứng từ</span>' +
+                '<div class="flex flex-wrap items-center gap-4">' +
+                  '<span class="text-emerald-700 font-semibold">Thu: +' + formatVND(fThu) + '</span>' +
+                  '<span class="text-rose-700 font-semibold">Chi: -' + formatVND(fChi) + '</span>' +
+                  '<span class="text-slate-800 font-bold">Chênh lệch: ' + (fThu - fChi >= 0 ? '+' : '') + formatVND(fThu - fChi) + '</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            (filtered.length === 0
+              ? '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Chưa có chứng từ phù hợp bộ lọc.</div>'
+              : '<div class="hidden md:block bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+                  '<div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs">' +
+                    '<thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">' +
+                      '<th class="px-4 py-3">Ngày</th><th class="px-4 py-3">Loại</th><th class="px-4 py-3">Số CT</th><th class="px-4 py-3">Danh mục</th><th class="px-4 py-3">Nội dung chi tiết</th><th class="px-4 py-3">Đơn vị liên quan</th><th class="px-4 py-3 text-right">Số tiền</th><th class="px-4 py-3 text-right">Thao tác</th>' +
+                    '</tr></thead>' +
+                    '<tbody class="divide-y divide-slate-100">' +
+                      filtered.map(function (t) {
+                        const isThu = t.type === 'Thu';
+                        return '<tr class="hover:bg-slate-50">' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-slate-600">' + escapeHtml(formatDateVN(t.date)) + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ' + (isThu ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200') + '">' + escapeHtml(t.type) + '</span></td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap font-medium text-slate-700">' + escapeHtml(t.docNo || '-') + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-slate-600">' + escapeHtml(t.category || '-') + '</td>' +
+                          '<td class="px-4 py-3 text-slate-900 font-medium max-w-xs">' + escapeHtml(t.content || '-') + '<div class="text-[11px] text-slate-400 font-normal">' + escapeHtml(t.paymentMethod || '') + (t.createdBy ? ' · ' + escapeHtml(t.createdBy) : '') + '</div></td>' +
+                          '<td class="px-4 py-3 text-slate-600">' + escapeHtml(t.partner || '-') + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-right font-bold ' + (isThu ? 'text-emerald-600' : 'text-rose-600') + '">' + (isThu ? '+' : '-') + formatVND(t.amount) + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-right">' +
+                            '<div class="inline-flex items-center gap-1">' +
+                              '<button type="button" data-fin-print="' + escapeHtml(t.id) + '" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">Phiếu</button>' +
+                              '<button type="button" data-fin-edit="' + escapeHtml(t.id) + '" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 font-medium">Sửa</button>' +
+                              '<button type="button" data-fin-del="' + escapeHtml(t.id) + '" class="px-2 py-1 rounded hover:bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                            '</div>' +
+                          '</td>' +
+                        '</tr>';
+                      }).join('') +
+                    '</tbody>' +
+                  '</table></div>' +
+                '</div>' +
+                '<div class="md:hidden space-y-3">' +
+                  filtered.map(function (t) {
+                    const isThu = t.type === 'Thu';
+                    return '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2 text-xs">' +
+                      '<div class="flex items-center justify-between"><span class="font-semibold text-slate-900">' + escapeHtml(t.docNo || t.category) + ' · ' + escapeHtml(formatDateVN(t.date)) + '</span><span class="font-bold ' + (isThu ? 'text-emerald-600' : 'text-rose-600') + '">' + (isThu ? '+' : '-') + formatVND(t.amount) + '</span></div>' +
+                      '<div class="text-slate-800">' + escapeHtml(t.content) + '</div>' +
+                      '<div class="text-[11px] text-slate-500">' + escapeHtml(t.category) + ' · ' + escapeHtml(t.partner || '-') + ' · ' + escapeHtml(t.paymentMethod) + '</div>' +
+                      '<div class="pt-2 border-t border-slate-100 flex justify-end gap-2">' +
+                        '<button type="button" data-fin-print="' + escapeHtml(t.id) + '" class="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-medium">Phiếu</button>' +
+                        '<button type="button" data-fin-edit="' + escapeHtml(t.id) + '" class="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-medium">Sửa</button>' +
+                        '<button type="button" data-fin-del="' + escapeHtml(t.id) + '" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                      '</div>' +
+                    '</div>';
+                  }).join('') +
+                '</div>');
+        } else if (tab === 'quick') {
+          const draft = state.financeQuickDraft;
+          bodyHtml = '' +
+            '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+              '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">' +
+                '<div><h3 class="text-sm font-bold text-slate-900">Nhập nhanh chứng từ bằng văn bản tự nhiên</h3><p class="text-xs text-slate-500 mt-1">Dán hoặc gõ nội dung thu/chi, hệ thống tự động tách loại giao dịch, số tiền, danh mục và hình thức thanh toán.</p></div>' +
+                '<textarea id="fin-quick-text" rows="4" placeholder="VD: Hôm nay mua 5 ram giấy A4 hết 350k chuyển khoản..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500">' + escapeHtml(draft ? draft.content : '') + '</textarea>' +
+                '<div class="flex flex-wrap gap-1.5">' +
+                  '<button type="button" data-fin-sample="Hôm nay mua 5 ram giấy A4 hết 350k tiền mặt" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">Mẫu: Mua VPP 350k</button>' +
+                  '<button type="button" data-fin-sample="Thu tiền quỹ phòng tháng 12 1.5tr chuyển khoản" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">Mẫu: Thu quỹ 1.5tr</button>' +
+                  '<button type="button" data-fin-sample="Chi tiếp khách đối tác hết 1.250.000đ chuyển khoản" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">Mẫu: Tiếp khách 1.25tr</button>' +
+                '</div>' +
+                '<button id="fin-quick-parse-btn" type="button" class="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium">Phân tích &amp; Bóc tách chứng từ</button>' +
+              '</div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+                '<h3 class="text-sm font-bold text-slate-900">Kết quả bóc tách chuẩn bị ghi Sổ Quỹ</h3>' +
+                (!draft
+                  ? '<div class="py-10 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-200">Nhập nội dung bên trái và bấm Phân tích để kiểm tra dữ liệu trước khi lưu.</div>'
+                  : '<form id="fin-quick-save-form" class="space-y-3">' +
+                      '<div class="grid grid-cols-2 gap-2">' +
+                        '<div><label class="block text-[11px] text-slate-500 mb-1">Ngày</label><input name="date" type="date" value="' + escapeHtml(draft.date) + '" required class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" /></div>' +
+                        '<div><label class="block text-[11px] text-slate-500 mb-1">Loại GD</label><select name="type" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"><option value="Chi"' + (draft.type === 'Chi' ? ' selected' : '') + '>Chi tiền</option><option value="Thu"' + (draft.type === 'Thu' ? ' selected' : '') + '>Thu tiền</option></select></div>' +
+                      '</div>' +
+                      '<div class="grid grid-cols-2 gap-2">' +
+                        '<div><label class="block text-[11px] text-slate-500 mb-1">Số tiền (VNĐ)</label><input name="amount" type="number" min="0" value="' + escapeHtml(draft.amount) + '" required class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" /></div>' +
+                        '<div><label class="block text-[11px] text-slate-500 mb-1">Thanh toán</label><select name="paymentMethod" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"><option value="Tiền mặt"' + (draft.paymentMethod === 'Tiền mặt' ? ' selected' : '') + '>Tiền mặt</option><option value="Chuyển khoản"' + (draft.paymentMethod === 'Chuyển khoản' ? ' selected' : '') + '>Chuyển khoản</option></select></div>' +
+                      '</div>' +
+                      '<div class="grid grid-cols-2 gap-2">' +
+                        '<div><label class="block text-[11px] text-slate-500 mb-1">Danh mục</label><select name="category" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">' + allCats.map(function (c) { return '<option value="' + escapeHtml(c) + '"' + (draft.category === c ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'; }).join('') + '</select></div>' +
+                        '<div><label class="block text-[11px] text-slate-500 mb-1">Đơn vị liên quan</label><input name="partner" type="text" placeholder="Tên NCC / Khách hàng..." class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" /></div>' +
+                      '</div>' +
+                      '<div><label class="block text-[11px] text-slate-500 mb-1">Nội dung chi tiết</label><input name="content" type="text" value="' + escapeHtml(draft.content) + '" required class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" /></div>' +
+                      '<button type="submit" class="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">Lưu vào Sổ Quỹ</button>' +
+                    '</form>') +
+              '</div>' +
+            '</div>';
+        } else {
+          const pPeriod = state.financeReportPeriod || 'ALL';
+          const pSum = computeFinanceSummary(fd, pPeriod);
+          const brType = state.financeCatBreakdownType || 'Chi';
+          const periodTxs = pPeriod === 'ALL' ? txs : txs.filter(function (t) { return String(t.date || '').slice(0, 7) === pPeriod; });
+          const catTotals = {};
+          let catSumTotal = 0;
+          periodTxs.filter(function (t) { return t.type === brType; }).forEach(function (t) {
+            const c = t.category || 'Khác';
+            const a = Number(t.amount) || 0;
+            catTotals[c] = (catTotals[c] || 0) + a;
+            catSumTotal += a;
+          });
+          const catEntries = Object.keys(catTotals).map(function (k) { return { name: k, amount: catTotals[k] }; }).sort(function (a, b) { return b.amount - a.amount; });
+
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">' +
+              '<div class="flex items-center gap-2">' +
+                '<span class="text-xs font-semibold text-slate-700">Kỳ báo cáo:</span>' +
+                '<select id="fin-report-period" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  '<option value="ALL"' + (pPeriod === 'ALL' ? ' selected' : '') + '>Toàn bộ thời gian</option>' +
+                  months.map(function (m) {
+                    const p = m.split('-');
+                    return '<option value="' + escapeHtml(m) + '"' + (pPeriod === m ? ' selected' : '') + '>Tháng ' + p[1] + '/' + p[0] + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+              '<div class="text-xs text-slate-500">Tổng hợp số dư kết chuyển tự động theo từng tháng</div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
+              '<div class="bg-white rounded-xl border border-slate-200 p-3.5"><div class="text-[11px] text-slate-400 font-semibold">1. ĐẦU KỲ</div><div class="text-base font-bold text-slate-800 mt-1">' + formatVND(pSum.openingForPeriod) + '</div></div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 p-3.5"><div class="text-[11px] text-slate-400 font-semibold">2. TỔNG THU</div><div class="text-base font-bold text-emerald-600 mt-1">+' + formatVND(pSum.totalThu) + '</div></div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 p-3.5"><div class="text-[11px] text-slate-400 font-semibold">3. TỔNG CHI</div><div class="text-base font-bold text-rose-600 mt-1">-' + formatVND(pSum.totalChi) + '</div></div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 p-3.5"><div class="text-[11px] text-slate-400 font-semibold">4. CHÊNH LỆCH</div><div class="text-base font-bold ' + (pSum.diff >= 0 ? 'text-emerald-600' : 'text-rose-600') + ' mt-1">' + (pSum.diff >= 0 ? '+' : '') + formatVND(pSum.diff) + '</div></div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 p-3.5"><div class="text-[11px] text-slate-400 font-semibold">5. TỒN CUỐI KỲ</div><div class="text-base font-bold text-blue-600 mt-1">' + formatVND(pSum.closingBalance) + '</div></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">' +
+              '<div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+                '<div class="px-4 py-3 border-b border-slate-100 font-bold text-xs text-slate-800">Bảng Đối Soát Thu Chi Theo Tháng</div>' +
+                '<div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs">' +
+                  '<thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">' +
+                    '<th class="px-3 py-2.5">Kỳ</th><th class="px-3 py-2.5 text-right">Đầu kỳ</th><th class="px-3 py-2.5 text-right">Thu (+)</th><th class="px-3 py-2.5 text-right">Chi (-)</th><th class="px-3 py-2.5 text-right">Cuối kỳ</th><th class="px-3 py-2.5 text-center">CT</th>' +
+                  '</tr></thead>' +
+                  '<tbody class="divide-y divide-slate-100">' +
+                    summary.monthlyRows.slice().reverse().map(function (r) {
+                      const p = r.month.split('-');
+                      const lbl = p.length === 2 ? 'Tháng ' + p[1] + '/' + p[0] : r.month;
+                      return '<tr class="hover:bg-slate-50">' +
+                        '<td class="px-3 py-2.5 font-medium text-slate-800">' + escapeHtml(lbl) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right text-slate-600">' + formatVND(r.opening) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-semibold text-emerald-600">+' + formatVND(r.thu) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-semibold text-rose-600">-' + formatVND(r.chi) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-bold text-slate-900">' + formatVND(r.closing) + '</td>' +
+                        '<td class="px-3 py-2.5 text-center text-slate-500">' + r.count + '</td>' +
+                      '</tr>';
+                    }).join('') +
+                  '</tbody>' +
+                '</table></div>' +
+              '</div>' +
+              '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<h3 class="text-xs font-bold text-slate-800">Cơ cấu khoản mục</h3>' +
+                  '<div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">' +
+                    '<button type="button" data-fin-br="Chi" class="px-2.5 py-1 rounded-md font-medium ' + (brType === 'Chi' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-600') + '">Chi</button>' +
+                    '<button type="button" data-fin-br="Thu" class="px-2.5 py-1 rounded-md font-medium ' + (brType === 'Thu' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-600') + '">Thu</button>' +
+                  '</div>' +
+                '</div>' +
+                (catEntries.length === 0
+                  ? '<div class="py-8 text-center text-xs text-slate-400">Chưa có dữ liệu trong kỳ.</div>'
+                  : '<div class="space-y-2.5">' +
+                      catEntries.map(function (c) {
+                        const pct = catSumTotal > 0 ? Math.round((c.amount / catSumTotal) * 100) : 0;
+                        return '<div>' +
+                          '<div class="flex justify-between text-[11px] mb-1"><span class="text-slate-700 font-medium">' + escapeHtml(c.name) + '</span><span class="font-semibold text-slate-800">' + formatVND(c.amount) + ' (' + pct + '%)</span></div>' +
+                          '<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ' + (brType === 'Thu' ? 'bg-emerald-500' : 'bg-rose-500') + '" style="width:' + pct + '%"></div></div>' +
+                        '</div>';
+                      }).join('') +
+                    '</div>') +
+              '</div>' +
+            '</div>';
+        }
+
+        return headerAndKpis + bodyHtml;
+      }
+
+      function openFinanceTxModal(existingTx) {
+        const isEdit = Boolean(existingTx);
+        const curType = existingTx ? existingTx.type : 'Chi';
+        const today = new Date().toISOString().slice(0, 10);
+        const allCats = FINANCE_CATEGORIES.Thu.concat(FINANCE_CATEGORIES.Chi);
+        const html = '' +
+          '<form id="fin-tx-form" class="space-y-3">' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ngày ghi sổ *</label><input name="date" type="date" value="' + escapeHtml(existingTx ? existingTx.date : today) + '" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Loại giao dịch *</label><select name="type" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white"><option value="Chi"' + (curType === 'Chi' ? ' selected' : '') + '>Chi tiền</option><option value="Thu"' + (curType === 'Thu' ? ' selected' : '') + '>Thu tiền</option></select></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Danh mục *</label><select name="category" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                allCats.map(function (c) { return '<option value="' + escapeHtml(c) + '"' + (existingTx && existingTx.category === c ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'; }).join('') +
+              '</select></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số tiền (VNĐ) *</label><input name="amount" type="number" min="0" value="' + escapeHtml(existingTx ? existingTx.amount : '') + '" required placeholder="VD: 350000" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số chứng từ / HĐ</label><input name="docNo" type="text" value="' + escapeHtml(existingTx ? existingTx.docNo : '') + '" placeholder="VD: PT-013 hoặc HD-01" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Thanh toán</label><select name="paymentMethod" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white"><option value="Tiền mặt"' + (!existingTx || existingTx.paymentMethod === 'Tiền mặt' ? ' selected' : '') + '>Tiền mặt</option><option value="Chuyển khoản"' + (existingTx && existingTx.paymentMethod === 'Chuyển khoản' ? ' selected' : '') + '>Chuyển khoản</option></select></div>' +
+            '</div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Đơn vị liên quan / Đối tác</label><input name="partner" type="text" value="' + escapeHtml(existingTx ? existingTx.partner : '') + '" placeholder="Tên cửa hàng, đối tác hoặc nhân sự..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Nội dung chi tiết *</label><textarea name="content" rows="2" required placeholder="Nhập nội dung thu hoặc chi..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200">' + escapeHtml(existingTx ? existingTx.content : '') + '</textarea></div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ghi chú bổ sung</label><input name="note" type="text" value="' + escapeHtml(existingTx ? existingTx.note : '') + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="fin-tx-cancel" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' + (isEdit ? 'Cập nhật' : 'Lưu chứng từ') + '</button>' +
+            '</div>' +
+          '</form>';
+        openModal(isEdit ? 'Chỉnh sửa chứng từ Thu Chi' : 'Thêm chứng từ Thu Chi', html);
+        document.getElementById('fin-tx-cancel').addEventListener('click', closeModal);
+        document.getElementById('fin-tx-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fdForm = new FormData(e.target);
+          const actorName = (state.currentUser && (state.currentUser.name || state.currentUser.email)) || 'Ân';
+          const tx = {
+            id: isEdit ? existingTx.id : 'ft-' + Date.now(),
+            date: String(fdForm.get('date') || today),
+            type: String(fdForm.get('type') || 'Chi'),
+            category: String(fdForm.get('category') || 'Khác'),
+            amount: Math.max(0, Number(fdForm.get('amount')) || 0),
+            docNo: String(fdForm.get('docNo') || '').trim() || ((fdForm.get('type') === 'Thu' ? 'PT-' : 'PC-') + String((state.financeData.transactions || []).length + 1).padStart(3, '0')),
+            paymentMethod: String(fdForm.get('paymentMethod') || 'Tiền mặt'),
+            partner: String(fdForm.get('partner') || '').trim(),
+            content: String(fdForm.get('content') || '').trim(),
+            note: String(fdForm.get('note') || '').trim(),
+            createdBy: isEdit ? (existingTx.createdBy || actorName) : actorName
+          };
+          if (isEdit) {
+            state.financeData.transactions = state.financeData.transactions.map(function (x) { return x.id === existingTx.id ? tx : x; });
+          } else {
+            state.financeData.transactions = [tx].concat(state.financeData.transactions || []);
+          }
+          saveState();
+          closeModal();
+          render();
+          logActivity('Quản lý Thu Chi', isEdit ? 'Sửa chứng từ' : 'Thêm chứng từ', tx.docNo + ' (' + tx.type + '): ' + tx.content, formatVND(tx.amount) + ' | ' + tx.category);
+          showToast(isEdit ? 'Đã cập nhật chứng từ.' : 'Đã lưu chứng từ vào Sổ Quỹ.');
+        });
+      }
+
+      function openFinancePrintModal(tx) {
+        if (!tx) return;
+        const isThu = tx.type === 'Thu';
+        const html = '' +
+          '<div class="space-y-4 text-xs">' +
+            '<div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">' +
+              '<div class="flex justify-between items-start"><div><div class="font-bold text-sm text-slate-900 uppercase">' + (isThu ? 'PHIẾU THU TIỀN' : 'PHIẾU CHI TIỀN') + '</div><div class="text-slate-500">' + escapeHtml((state.financeData && state.financeData.unitName) || 'Công ty') + '</div></div><div class="text-right"><div class="font-semibold">Số: ' + escapeHtml(tx.docNo || '-') + '</div><div class="text-slate-500">Ngày: ' + escapeHtml(formatDateVN(tx.date)) + '</div></div></div>' +
+              '<div class="border-t border-slate-200 pt-2 space-y-1.5">' +
+                '<div><strong>Đơn vị / Đối tác:</strong> ' + escapeHtml(tx.partner || '-') + '</div>' +
+                '<div><strong>Danh mục:</strong> ' + escapeHtml(tx.category || '-') + '</div>' +
+                '<div><strong>Nội dung:</strong> ' + escapeHtml(tx.content || '-') + '</div>' +
+                '<div><strong>Hình thức:</strong> ' + escapeHtml(tx.paymentMethod || 'Tiền mặt') + '</div>' +
+                '<div class="text-sm font-bold pt-1 ' + (isThu ? 'text-emerald-700' : 'text-rose-700') + '">Số tiền: ' + formatVND(tx.amount) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex justify-end gap-2">' +
+              '<button type="button" id="fin-print-close" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700">Đóng</button>' +
+              '<button type="button" id="fin-print-do" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium">In phiếu</button>' +
+            '</div>' +
+          '</div>';
+        openModal('Xem & In Phiếu ' + (tx.docNo || ''), html);
+        document.getElementById('fin-print-close').addEventListener('click', closeModal);
+        document.getElementById('fin-print-do').addEventListener('click', function () { window.print(); });
+      }
+
+      function openFinanceOpeningBalanceModal() {
+        const fd = state.financeData || createSampleFinanceData();
+        const html = '' +
+          '<form id="fin-meta-form" class="space-y-3">' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Tên đơn vị / Công ty</label><input name="unitName" type="text" value="' + escapeHtml(fd.unitName || '') + '" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số dư ban đầu (VNĐ)</label><input name="openingBalance" type="number" min="0" value="' + escapeHtml(fd.openingBalance || 0) + '" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="fin-meta-cancel" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium">Lưu cài đặt</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Cấu hình Quỹ & Số dư ban đầu', html);
+        document.getElementById('fin-meta-cancel').addEventListener('click', closeModal);
+        document.getElementById('fin-meta-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fm = new FormData(e.target);
+          const oldBal = state.financeData.openingBalance;
+          state.financeData.unitName = String(fm.get('unitName') || 'Công ty').trim();
+          state.financeData.openingBalance = Math.max(0, Number(fm.get('openingBalance')) || 0);
+          saveState();
+          closeModal();
+          render();
+          logActivity('Quản lý Thu Chi', 'Cập nhật cấu hình quỹ', state.financeData.unitName, 'Số dư đầu: ' + formatVND(oldBal) + ' -> ' + formatVND(state.financeData.openingBalance));
+          showToast('Đã cập nhật cấu hình quỹ.');
+        });
       }
 
       // --- Render QL Nước 20L Sub-App ---
@@ -3150,6 +3715,13 @@
             state.registry = coreApps.concat(nextRecords.__customRegistry__);
             delete nextRecords.__customRegistry__;
           }
+          if (nextRecords.__financeData__) {
+            const fdPull = nextRecords.__financeData__;
+            if (fdPull.unitName !== null) state.financeData.unitName = fdPull.unitName;
+            if (fdPull.openingBalance !== null) state.financeData.openingBalance = fdPull.openingBalance;
+            if (Array.isArray(fdPull.transactions)) state.financeData.transactions = fdPull.transactions;
+            delete nextRecords.__financeData__;
+          }
           if (nextRecords.__waterData__) {
             const wd = nextRecords.__waterData__;
             if (Array.isArray(wd.orders)) state.waterData.orders = wd.orders;
@@ -3309,7 +3881,126 @@
           titleEl.textContent = app ? app.name : 'Ứng dụng con';
           subtitleEl.textContent = app ? app.description : '';
           mobileSubEl.textContent = app ? app.name : '';
-          if (appId === 'water') {
+          if (appId === 'finance') {
+            mainView.innerHTML = renderFinanceModule();
+            document.querySelectorAll('[data-fin-tab]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                state.financeTab = btn.getAttribute('data-fin-tab');
+                render();
+              });
+            });
+            const fOpenBtn = document.getElementById('fin-opening-btn');
+            if (fOpenBtn) fOpenBtn.addEventListener('click', openFinanceOpeningBalanceModal);
+            const fAddBtn = document.getElementById('fin-add-tx-btn');
+            if (fAddBtn) fAddBtn.addEventListener('click', function () { openFinanceTxModal(null); });
+            const fSearch = document.getElementById('fin-search-input');
+            if (fSearch) {
+              fSearch.addEventListener('input', function (e) {
+                state.searchQuery = e.target.value;
+                render();
+                const el = document.getElementById('fin-search-input');
+                if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+              });
+            }
+            const fMonth = document.getElementById('fin-month-filter');
+            if (fMonth) fMonth.addEventListener('change', function (e) { state.financeMonthFilter = e.target.value; render(); });
+            const fType = document.getElementById('fin-type-filter');
+            if (fType) fType.addEventListener('change', function (e) { state.financeTypeFilter = e.target.value; render(); });
+            const fCat = document.getElementById('fin-cat-filter');
+            if (fCat) fCat.addEventListener('change', function (e) { state.financeCatFilter = e.target.value; render(); });
+            const fExp = document.getElementById('fin-export-csv-btn');
+            if (fExp) {
+              fExp.addEventListener('click', function () {
+                const fields = [
+                  { key: 'date', label: 'Ngày' }, { key: 'type', label: 'Loại GD' }, { key: 'docNo', label: 'Số CT' },
+                  { key: 'category', label: 'Danh mục' }, { key: 'content', label: 'Nội dung' }, { key: 'partner', label: 'Đơn vị liên quan' },
+                  { key: 'amount', label: 'Số tiền' }, { key: 'paymentMethod', label: 'Thanh toán' }, { key: 'note', label: 'Ghi chú' }
+                ];
+                const csv = '\uFEFF' + toCsvString(fields, state.financeData.transactions || []);
+                downloadTextFile('so-quy-thu-chi-' + new Date().toISOString().slice(0, 10) + '.csv', csv, 'text/csv;charset=utf-8');
+                showToast('Đã xuất Sổ Quỹ Thu Chi ra CSV.');
+              });
+            }
+            document.querySelectorAll('[data-fin-edit]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const tx = (state.financeData.transactions || []).find(function (x) { return x.id === btn.getAttribute('data-fin-edit'); });
+                if (tx) openFinanceTxModal(tx);
+              });
+            });
+            document.querySelectorAll('[data-fin-print]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const tx = (state.financeData.transactions || []).find(function (x) { return x.id === btn.getAttribute('data-fin-print'); });
+                if (tx) openFinancePrintModal(tx);
+              });
+            });
+            document.querySelectorAll('[data-fin-del]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const tid = btn.getAttribute('data-fin-del');
+                openConfirmModal('Xóa chứng từ', 'Ân chắc chắn muốn xóa chứng từ này khỏi Sổ Quỹ?', function () {
+                  const delTx = (state.financeData.transactions || []).find(function (x) { return x.id === tid; });
+                  state.financeData.transactions = (state.financeData.transactions || []).filter(function (x) { return x.id !== tid; });
+                  saveState();
+                  render();
+                  if (delTx) logActivity('Quản lý Thu Chi', 'Xóa chứng từ', delTx.docNo + ': ' + delTx.content, formatVND(delTx.amount));
+                  showToast('Đã xóa chứng từ.');
+                });
+              });
+            });
+            document.querySelectorAll('[data-fin-sample]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const txt = btn.getAttribute('data-fin-sample');
+                const ta = document.getElementById('fin-quick-text');
+                if (ta) ta.value = txt;
+                state.financeQuickDraft = parseQuickFinanceText(txt);
+                render();
+              });
+            });
+            const fParseBtn = document.getElementById('fin-quick-parse-btn');
+            if (fParseBtn) {
+              fParseBtn.addEventListener('click', function () {
+                const txt = (document.getElementById('fin-quick-text') || {}).value || '';
+                if (!txt.trim()) { showToast('Vui lòng nhập nội dung giao dịch.', 'error'); return; }
+                state.financeQuickDraft = parseQuickFinanceText(txt);
+                render();
+              });
+            }
+            const fQuickForm = document.getElementById('fin-quick-save-form');
+            if (fQuickForm) {
+              fQuickForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                const fm = new FormData(e.target);
+                const actorName = (state.currentUser && (state.currentUser.name || state.currentUser.email)) || 'Ân';
+                const tx = {
+                  id: 'ft-' + Date.now(),
+                  date: String(fm.get('date') || new Date().toISOString().slice(0, 10)),
+                  type: String(fm.get('type') || 'Chi'),
+                  docNo: (fm.get('type') === 'Thu' ? 'PT-' : 'PC-') + String((state.financeData.transactions || []).length + 1).padStart(3, '0'),
+                  category: String(fm.get('category') || 'Khác'),
+                  content: String(fm.get('content') || '').trim(),
+                  partner: String(fm.get('partner') || '').trim(),
+                  amount: Math.max(0, Number(fm.get('amount')) || 0),
+                  paymentMethod: String(fm.get('paymentMethod') || 'Tiền mặt'),
+                  note: 'Nhập nhanh',
+                  createdBy: actorName
+                };
+                state.financeData.transactions = [tx].concat(state.financeData.transactions || []);
+                state.financeQuickDraft = null;
+                state.financeTab = 'ledger';
+                saveState();
+                render();
+                logActivity('Quản lý Thu Chi', 'Nhập nhanh chứng từ', tx.docNo + ' (' + tx.type + '): ' + tx.content, formatVND(tx.amount));
+                showToast('Đã lưu chứng từ vào Sổ Quỹ.');
+              });
+            }
+            const fRepPeriod = document.getElementById('fin-report-period');
+            if (fRepPeriod) fRepPeriod.addEventListener('change', function (e) { state.financeReportPeriod = e.target.value; render(); });
+            document.querySelectorAll('[data-fin-br]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                state.financeCatBreakdownType = btn.getAttribute('data-fin-br');
+                render();
+              });
+            });
+          } else if (appId === 'water') {
             mainView.innerHTML = renderWaterModule();
             document.querySelectorAll('[data-water-tab]').forEach(function (btn) {
               btn.addEventListener('click', function () {
