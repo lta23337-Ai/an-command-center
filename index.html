@@ -242,7 +242,9 @@
               { key: 'assignee', label: 'Người phụ trách', type: 'text', required: true },
               { key: 'priority', label: 'Ưu tiên', type: 'select', options: ['Cao', 'Trung bình', 'Thấp'], required: true },
               { key: 'dueDate', label: 'Hạn chót', type: 'date', required: true },
-              { key: 'status', label: 'Trạng thái', type: 'select', options: ['Chờ xử lý', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'], required: true }
+              { key: 'status', label: 'Trạng thái', type: 'select', options: ['Chờ xử lý', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'], required: true },
+              { key: 'progress', label: 'Tiến độ (%)', type: 'number', required: false },
+              { key: 'progressNote', label: 'Ghi chú tiến độ', type: 'text', required: false }
             ]
           },
           {
@@ -301,9 +303,9 @@
       function createSampleRecords() {
         return {
           tasks: [
-            { id: 't-1', title: 'Tổng hợp báo cáo vận hành tuần', assignee: 'Minh Anh', priority: 'Cao', dueDate: '2026-12-12', status: 'Đang làm' },
-            { id: 't-2', title: 'Kiểm kê định kỳ vật tư kho B', assignee: 'Quốc Bảo', priority: 'Trung bình', dueDate: '2026-12-10', status: 'Chờ duyệt' },
-            { id: 't-3', title: 'Chuẩn hóa quy trình bàn giao đối tác', assignee: 'Ân', priority: 'Cao', dueDate: '2026-12-15', status: 'Chờ xử lý' }
+            { id: 't-1', title: 'Tổng hợp báo cáo vận hành tuần', assignee: 'Minh Anh', priority: 'Cao', dueDate: '2026-12-12', status: 'Đang làm', progress: 60, progressNote: 'Đã gom xong số liệu kho' },
+            { id: 't-2', title: 'Kiểm kê định kỳ vật tư kho B', assignee: 'Quốc Bảo', priority: 'Trung bình', dueDate: '2026-12-10', status: 'Chờ duyệt', progress: 90, progressNote: 'Chờ Ân ký duyệt biên bản' },
+            { id: 't-3', title: 'Chuẩn hóa quy trình bàn giao đối tác', assignee: 'Ân', priority: 'Cao', dueDate: '2026-12-15', status: 'Chờ xử lý', progress: 10, progressNote: '' }
           ],
           staff: [
             { id: 's-1', fullName: 'Minh Anh', role: 'Điều phối vận hành', contact: '0901 234 567', status: 'Đang làm việc', note: 'Phản hồi nhanh, đúng hạn' },
@@ -1014,6 +1016,76 @@
         return datePart;
       }
 
+      function getTaskProgress(task) {
+        if (!task) return 0;
+        const raw = task.progress;
+        if (raw !== undefined && raw !== null && String(raw).trim() !== '' && !isNaN(Number(raw))) {
+          return Math.max(0, Math.min(100, Math.round(Number(raw))));
+        }
+        if (task.status === 'Hoàn thành') return 100;
+        if (task.status === 'Chờ duyệt') return 85;
+        if (task.status === 'Đang làm') return 50;
+        return 0;
+      }
+
+      function buildStaffTaskSummary(staffRows, taskRows, todayIso) {
+        const today = todayIso || new Date().toISOString().slice(0, 10);
+        const groups = {};
+        const order = [];
+        const ensureGroup = function (name, role) {
+          const key = String(name || '').trim() || 'Chưa phân công';
+          if (!groups[key]) {
+            groups[key] = { name: key, role: role || '', tasks: [] };
+            order.push(key);
+          } else if (role && !groups[key].role) {
+            groups[key].role = role;
+          }
+          return groups[key];
+        };
+        (staffRows || []).forEach(function (s) {
+          if (s && s.fullName) ensureGroup(s.fullName, s.role || '');
+        });
+        (taskRows || []).forEach(function (t) {
+          if (!t) return;
+          ensureGroup(t.assignee, '').tasks.push(t);
+        });
+        return order.map(function (key) {
+          const g = groups[key];
+          const tasks = g.tasks.slice().sort(function (a, b) {
+            const aDone = a.status === 'Hoàn thành' ? 1 : 0;
+            const bDone = b.status === 'Hoàn thành' ? 1 : 0;
+            if (aDone !== bDone) return aDone - bDone;
+            return String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
+          });
+          let activeCount = 0, inProgressCount = 0, pendingReviewCount = 0, completedCount = 0, overdueCount = 0, sumProg = 0;
+          tasks.forEach(function (t) {
+            const p = getTaskProgress(t);
+            sumProg += p;
+            if (t.status === 'Hoàn thành') {
+              completedCount++;
+            } else {
+              activeCount++;
+              if (t.status === 'Đang làm') inProgressCount++;
+              if (t.status === 'Chờ duyệt') pendingReviewCount++;
+              const dOnly = extractIsoDateOnly(t.dueDate);
+              if (dOnly && dOnly < today) overdueCount++;
+            }
+          });
+          return {
+            name: g.name,
+            role: g.role,
+            total: tasks.length,
+            activeCount: activeCount,
+            inProgressCount: inProgressCount,
+            pendingReviewCount: pendingReviewCount,
+            completedCount: completedCount,
+            overdueCount: overdueCount,
+            avgProgress: tasks.length > 0 ? Math.round(sumProg / tasks.length) : 0,
+            tasks: tasks
+          };
+        });
+      }
+
       function getWeekRange(refDateStr) {
         const base = refDateStr ? new Date(refDateStr + 'T00:00:00') : new Date();
         const day = base.getDay();
@@ -1140,7 +1212,8 @@
         waterData: createSampleWaterData(),
         auditLogs: [],
         auditActorFilter: 'ALL',
-        auditModuleFilter: 'ALL'
+        auditModuleFilter: 'ALL',
+        tasksViewMode: 'list'
       };
 
       let pendingCsvTargetAppId = null;
@@ -1160,6 +1233,11 @@
             if (parsed.currentUser) state.currentUser = parsed.currentUser;
             if (parsed.waterData && Array.isArray(parsed.waterData.units)) state.waterData = parsed.waterData;
             if (Array.isArray(parsed.auditLogs)) state.auditLogs = parsed.auditLogs;
+            const tApp = state.registry.find(function (a) { return a.id === 'tasks'; });
+            if (tApp && Array.isArray(tApp.fields)) {
+              if (!tApp.fields.some(function (f) { return f.key === 'progress'; })) tApp.fields.push({ key: 'progress', label: 'Tiến độ (%)', type: 'number', required: false });
+              if (!tApp.fields.some(function (f) { return f.key === 'progressNote'; })) tApp.fields.push({ key: 'progressNote', label: 'Ghi chú tiến độ', type: 'text', required: false });
+            }
             if (!state.registry.some(function (a) { return a.id === 'water'; })) {
               const defWater = createDefaultRegistry().find(function (a) { return a.id === 'water'; });
               if (defWater) state.registry.push(defWater);
@@ -1437,7 +1515,14 @@
           return true;
         });
 
-        const toolbarHtml = '' +
+        const taskModeSwitcher = app.id === 'tasks'
+          ? '<div class="flex items-center gap-2">' +
+              '<button id="tasks-view-list-btn" type="button" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (state.tasksViewMode !== 'by_staff' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50') + '">Danh sách nhiệm vụ</button>' +
+              '<button id="tasks-view-staff-btn" type="button" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (state.tasksViewMode === 'by_staff' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50') + '">Theo dõi theo nhân sự</button>' +
+            '</div>'
+          : '';
+
+        const toolbarHtml = taskModeSwitcher +
           '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
             '<div class="flex flex-wrap items-center gap-2 flex-1">' +
               '<div class="relative flex-1 min-w-[180px] max-w-xs">' +
@@ -1463,6 +1548,62 @@
               '</button>' +
             '</div>' +
           '</div>';
+
+        if (app.id === 'tasks' && state.tasksViewMode === 'by_staff') {
+          const staffSummary = buildStaffTaskSummary(state.records.staff || [], allRows, today).filter(function (s) {
+            if (!state.searchQuery.trim()) return true;
+            const q = state.searchQuery.trim().toLowerCase();
+            return s.name.toLowerCase().indexOf(q) !== -1 || s.tasks.some(function (t) { return String(t.title || '').toLowerCase().indexOf(q) !== -1; });
+          });
+          const staffCardsHtml = staffSummary.length === 0
+            ? '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">Chưa có dữ liệu nhân sự hoặc công việc phù hợp.</div>'
+            : '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+                staffSummary.map(function (s) {
+                  return '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">' +
+                    '<div class="flex items-start justify-between gap-3">' +
+                      '<div>' +
+                        '<div class="flex items-center gap-2">' +
+                          '<h3 class="text-sm font-bold text-slate-900">' + escapeHtml(s.name) + '</h3>' +
+                          (s.role ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">' + escapeHtml(s.role) + '</span>' : '') +
+                        '</div>' +
+                        '<p class="text-[11px] text-slate-500 mt-1">Đang phụ trách: <strong class="text-blue-600">' + s.activeCount + '</strong> · Chờ duyệt: <strong>' + s.pendingReviewCount + '</strong> · Xong: <strong class="text-emerald-600">' + s.completedCount + '</strong>' + (s.overdueCount > 0 ? ' · <strong class="text-rose-600">Trễ: ' + s.overdueCount + '</strong>' : '') + '</p>' +
+                      '</div>' +
+                      '<div class="text-right shrink-0">' +
+                        '<div class="text-xs font-bold text-slate-800">' + s.avgProgress + '%</div>' +
+                        '<div class="text-[10px] text-slate-400">TB tiến độ</div>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">' +
+                      '<div class="h-full rounded-full ' + (s.avgProgress >= 100 ? 'bg-emerald-500' : 'bg-blue-600') + '" style="width:' + s.avgProgress + '%"></div>' +
+                    '</div>' +
+                    (s.tasks.length === 0
+                      ? '<div class="text-xs text-slate-400 py-3 text-center bg-slate-50 rounded-lg">Chưa có nhiệm vụ nào được giao.</div>'
+                      : '<div class="space-y-2 max-h-72 overflow-y-auto custom-scrollbar pr-1">' +
+                          s.tasks.map(function (t) {
+                            const prog = getTaskProgress(t);
+                            const dOnly = extractIsoDateOnly(t.dueDate);
+                            const isLate = dOnly && dOnly < today && t.status !== 'Hoàn thành';
+                            return '<div class="p-2.5 rounded-lg border ' + (isLate ? 'border-rose-200 bg-rose-50/40' : 'border-slate-100 bg-slate-50/70') + ' space-y-1.5">' +
+                              '<div class="flex items-start justify-between gap-2">' +
+                                '<div class="text-xs font-semibold text-slate-800">' + escapeHtml(t.title || '-') + '</div>' +
+                                getStatusBadge(t.status) +
+                              '</div>' +
+                              '<div class="flex items-center justify-between gap-2 text-[11px] text-slate-500">' +
+                                '<span class="' + (isLate ? 'text-rose-600 font-semibold' : '') + '">Hạn: ' + escapeHtml(formatDueDateTimeVN(t.dueDate)) + (isLate ? ' (Trễ)' : '') + '</span>' +
+                                '<button type="button" data-task-progress="' + escapeHtml(t.id) + '" class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium shrink-0">Cập nhật (' + prog + '%)</button>' +
+                              '</div>' +
+                              '<div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">' +
+                                '<div class="h-full rounded-full ' + (prog >= 100 ? 'bg-emerald-500' : (isLate ? 'bg-rose-500' : 'bg-blue-600')) + '" style="width:' + prog + '%"></div>' +
+                              '</div>' +
+                              (t.progressNote ? '<div class="text-[11px] text-slate-600 italic">Ghi chú: ' + escapeHtml(t.progressNote) + '</div>' : '') +
+                            '</div>';
+                          }).join('') +
+                        '</div>') +
+                  '</div>';
+                }).join('') +
+              '</div>';
+          return toolbarHtml + staffCardsHtml;
+        }
 
         if (filteredRows.length === 0) {
           return toolbarHtml +
@@ -1499,6 +1640,15 @@
                         if (f.key === 'status' || f.key === 'priority') {
                           return '<td class="px-4 py-3 whitespace-nowrap">' + getStatusBadge(rawVal) + '</td>';
                         }
+                        if (app.id === 'tasks' && f.key === 'progress') {
+                          const prog = getTaskProgress(row);
+                          return '<td class="px-4 py-3 whitespace-nowrap">' +
+                            '<div class="flex items-center gap-2 min-w-[96px]">' +
+                              '<div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ' + (prog >= 100 ? 'bg-emerald-500' : 'bg-blue-600') + '" style="width:' + prog + '%"></div></div>' +
+                              '<span class="text-[11px] font-semibold text-slate-700 w-8 text-right">' + prog + '%</span>' +
+                            '</div>' +
+                          '</td>';
+                        }
                         if (f.type === 'date' || f.type === 'datetime') {
                           const dOnly = extractIsoDateOnly(rawVal);
                           const isLate = f.key === 'dueDate' && app.id === 'tasks' && dOnly && dOnly < today && row.status !== 'Hoàn thành';
@@ -1510,7 +1660,7 @@
                         }
                         return '<td class="px-4 py-3 text-slate-700 max-w-xs truncate">' + escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-') + '</td>';
                       }).join('') +
-                      (app.id === 'staff' ? '<td class="px-4 py-3 whitespace-nowrap font-medium text-blue-600">' + staffTaskCount + ' việc</td>' : '') +
+                      (app.id === 'staff' ? '<td class="px-4 py-3 whitespace-nowrap"><button type="button" data-staff-tasks="' + escapeHtml(row.fullName || '') + '" class="font-medium text-blue-600 hover:underline">' + staffTaskCount + ' việc</button></td>' : '') +
                       (app.id === 'inventory'
                         ? '<td class="px-4 py-3 whitespace-nowrap">' +
                             (isLowStock
@@ -1524,6 +1674,7 @@
                             ? '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="in" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">+Nhập</button>' +
                               '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="out" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium">-Xuất</button>'
                             : '') +
+                          (app.id === 'tasks' ? '<button type="button" data-task-progress="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium">Tiến độ</button>' : '') +
                           '<button type="button" data-edit-record="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 font-medium">Sửa</button>' +
                           '<button type="button" data-del-record="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded hover:bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
                         '</div>' +
@@ -1552,6 +1703,8 @@
                     ? '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="in" class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">+Nhập</button>' +
                       '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="out" class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-medium">-Xuất</button>'
                     : '') +
+                  (app.id === 'tasks' ? '<button type="button" data-task-progress="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-blue-50 text-blue-700 font-medium">Tiến độ</button>' : '') +
+                  (app.id === 'staff' ? '<button type="button" data-staff-tasks="' + escapeHtml(row.fullName || '') + '" class="px-2.5 py-1 rounded bg-blue-50 text-blue-700 font-medium">Xem việc</button>' : '') +
                   '<button type="button" data-edit-record="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-medium">Sửa</button>' +
                   '<button type="button" data-del-record="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
                 '</div>' +
@@ -2678,6 +2831,120 @@
         });
       }
 
+      function openTaskProgressModal(task) {
+        if (!task) return;
+        const curProg = getTaskProgress(task);
+        const statuses = ['Chờ xử lý', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'];
+        const html = '' +
+          '<form id="task-progress-form" class="space-y-4">' +
+            '<div class="p-3 rounded-lg bg-slate-50 border border-slate-200">' +
+              '<div class="text-xs font-bold text-slate-900">' + escapeHtml(task.title || '') + '</div>' +
+              '<div class="text-[11px] text-slate-500 mt-1">Phụ trách: <strong>' + escapeHtml(task.assignee || '-') + '</strong> · Hạn: ' + escapeHtml(formatDueDateTimeVN(task.dueDate)) + '</div>' +
+            '</div>' +
+            '<div>' +
+              '<div class="flex items-center justify-between mb-1">' +
+                '<label class="text-xs font-medium text-slate-700">Tiến độ hoàn thành</label>' +
+                '<span id="tp-val-label" class="text-xs font-bold text-blue-600">' + curProg + '%</span>' +
+              '</div>' +
+              '<input id="tp-range" name="progress" type="range" min="0" max="100" step="5" value="' + curProg + '" class="w-full accent-blue-600" />' +
+            '</div>' +
+            '<div>' +
+              '<label class="block text-xs font-medium text-slate-700 mb-1">Trạng thái</label>' +
+              '<select id="tp-status" name="status" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                statuses.map(function (st) {
+                  return '<option value="' + escapeHtml(st) + '"' + (task.status === st ? ' selected' : '') + '>' + escapeHtml(st) + '</option>';
+                }).join('') +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label class="block text-xs font-medium text-slate-700 mb-1">Ghi chú tiến độ / Vướng mắc</label>' +
+              '<textarea name="progressNote" rows="2" placeholder="VD: Đã hoàn thành 60%, đang chờ đối tác xác nhận..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500">' + escapeHtml(task.progressNote || '') + '</textarea>' +
+            '</div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="tp-cancel-btn" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">Lưu tiến độ</button>' +
+            '</div>' +
+          '</form>';
+        openModal('Cập nhật tiến độ công việc', html);
+        const rangeEl = document.getElementById('tp-range');
+        const lblEl = document.getElementById('tp-val-label');
+        const stEl = document.getElementById('tp-status');
+        rangeEl.addEventListener('input', function () {
+          lblEl.textContent = rangeEl.value + '%';
+          if (Number(rangeEl.value) === 100) stEl.value = 'Hoàn thành';
+          else if (Number(rangeEl.value) > 0 && stEl.value === 'Chờ xử lý') stEl.value = 'Đang làm';
+        });
+        stEl.addEventListener('change', function () {
+          if (stEl.value === 'Hoàn thành') {
+            rangeEl.value = 100;
+            lblEl.textContent = '100%';
+          }
+        });
+        document.getElementById('tp-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('task-progress-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const nextProg = Math.max(0, Math.min(100, Number(fd.get('progress')) || 0));
+          const nextStatus = String(fd.get('status') || task.status);
+          const nextNote = String(fd.get('progressNote') || '').trim();
+          const oldProg = getTaskProgress(task);
+          state.records.tasks = (state.records.tasks || []).map(function (t) {
+            if (t.id !== task.id) return t;
+            return Object.assign({}, t, { progress: nextProg, status: nextStatus, progressNote: nextNote });
+          });
+          saveState();
+          closeModal();
+          render();
+          logActivity('Điều hành nhiệm vụ', 'Cập nhật tiến độ', task.title, oldProg + '% -> ' + nextProg + '% | Trạng thái: ' + nextStatus + (nextNote ? ' | Ghi chú: ' + nextNote : ''));
+          showToast('Đã cập nhật tiến độ công việc.');
+        });
+      }
+
+      function openStaffTasksModal(staffName) {
+        const today = new Date().toISOString().slice(0, 10);
+        const allStaff = buildStaffTaskSummary(state.records.staff || [], state.records.tasks || [], today);
+        const s = allStaff.find(function (x) { return x.name === staffName; }) || { name: staffName, role: '', total: 0, activeCount: 0, completedCount: 0, overdueCount: 0, avgProgress: 0, tasks: [] };
+        const html = '' +
+          '<div class="space-y-4">' +
+            '<div class="grid grid-cols-3 gap-2 text-center">' +
+              '<div class="p-2.5 rounded-lg bg-blue-50 border border-blue-100"><div class="text-base font-bold text-blue-700">' + s.activeCount + '</div><div class="text-[11px] text-blue-600">Đang làm</div></div>' +
+              '<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-100"><div class="text-base font-bold text-emerald-700">' + s.completedCount + '</div><div class="text-[11px] text-emerald-600">Hoàn thành</div></div>' +
+              '<div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-base font-bold text-slate-800">' + s.avgProgress + '%</div><div class="text-[11px] text-slate-500">Tiến độ TB</div></div>' +
+            '</div>' +
+            (s.tasks.length === 0
+              ? '<div class="py-6 text-center text-xs text-slate-400">Nhân sự này chưa được giao nhiệm vụ nào.</div>'
+              : '<div class="space-y-2.5 max-h-[55vh] overflow-y-auto custom-scrollbar pr-1">' +
+                  s.tasks.map(function (t) {
+                    const prog = getTaskProgress(t);
+                    const dOnly = extractIsoDateOnly(t.dueDate);
+                    const isLate = dOnly && dOnly < today && t.status !== 'Hoàn thành';
+                    return '<div class="p-3 rounded-lg border ' + (isLate ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-white') + ' space-y-2">' +
+                      '<div class="flex items-start justify-between gap-2">' +
+                        '<div class="text-xs font-bold text-slate-900">' + escapeHtml(t.title || '-') + '</div>' +
+                        getStatusBadge(t.status) +
+                      '</div>' +
+                      '<div class="flex items-center justify-between text-[11px] text-slate-500">' +
+                        '<span class="' + (isLate ? 'text-rose-600 font-semibold' : '') + '">Hạn: ' + escapeHtml(formatDueDateTimeVN(t.dueDate)) + (isLate ? ' (Trễ)' : '') + '</span>' +
+                        '<span class="font-semibold text-slate-700">' + prog + '%</span>' +
+                      '</div>' +
+                      '<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ' + (prog >= 100 ? 'bg-emerald-500' : 'bg-blue-600') + '" style="width:' + prog + '%"></div></div>' +
+                      (t.progressNote ? '<div class="text-[11px] text-slate-600 italic">Ghi chú: ' + escapeHtml(t.progressNote) + '</div>' : '') +
+                      '<div class="flex justify-end">' +
+                        '<button type="button" data-modal-task-progress="' + escapeHtml(t.id) + '" class="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-medium">Cập nhật tiến độ</button>' +
+                      '</div>' +
+                    '</div>';
+                  }).join('') +
+                '</div>') +
+          '</div>';
+        openModal('Công việc của ' + s.name, html);
+        document.querySelectorAll('[data-modal-task-progress]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const t = (state.records.tasks || []).find(function (x) { return x.id === btn.getAttribute('data-modal-task-progress'); });
+            if (t) openTaskProgressModal(t);
+          });
+        });
+      }
+
       function openInventoryAdjustModal(item, mode) {
         const isIn = mode === 'in';
         const html = '' +
@@ -3196,6 +3463,22 @@
               document.getElementById('import-csv-input').click();
             });
           }
+          const tListBtn = document.getElementById('tasks-view-list-btn');
+          if (tListBtn) tListBtn.addEventListener('click', function () { state.tasksViewMode = 'list'; render(); });
+          const tStaffBtn = document.getElementById('tasks-view-staff-btn');
+          if (tStaffBtn) tStaffBtn.addEventListener('click', function () { state.tasksViewMode = 'by_staff'; render(); });
+          document.querySelectorAll('[data-task-progress]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const tid = btn.getAttribute('data-task-progress');
+              const t = (state.records.tasks || []).find(function (x) { return x.id === tid; });
+              if (t) openTaskProgressModal(t);
+            });
+          });
+          document.querySelectorAll('[data-staff-tasks]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              openStaffTasksModal(btn.getAttribute('data-staff-tasks'));
+            });
+          });
           document.querySelectorAll('[data-edit-record]').forEach(function (btn) {
             btn.addEventListener('click', function () {
               const recId = btn.getAttribute('data-edit-record');
