@@ -6,6 +6,7 @@
   <title>App Tổng Điều Hành — Ân</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -17,6 +18,41 @@
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col lg:flex-row overflow-x-hidden">
+
+  <!-- Auth Lock Screen (Chặn người lạ / chưa cấp quyền) -->
+  <div id="auth-gate" class="fixed inset-0 z-50 bg-slate-900 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 sm:p-7 space-y-5">
+      <div class="text-center space-y-1.5">
+        <div class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900 text-white font-bold text-base mx-auto">AT</div>
+        <h1 class="text-lg font-bold text-slate-900">App Tổng Điều Hành — Ân</h1>
+        <p class="text-xs text-slate-500">Hệ thống yêu cầu đăng nhập Google và nằm trong danh sách được cấp quyền.</p>
+      </div>
+
+      <div id="auth-denied-box" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-700 space-y-2">
+        <div class="font-semibold">Từ chối truy cập</div>
+        <p id="auth-denied-msg">Tài khoản này chưa được Ân cấp phép hoặc đã bị tạm khóa.</p>
+        <button id="auth-switch-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium">Đăng xuất / Đổi tài khoản</button>
+      </div>
+
+      <div id="auth-signin-box" class="space-y-4">
+        <div id="google-btn-wrapper" class="flex flex-col items-center justify-center min-h-[44px]">
+          <div id="google-signin-btn"></div>
+          <p id="google-client-missing-note" class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 w-full text-center hidden">
+            Chưa cấu hình Google OAuth Client ID. Chủ sở hữu có thể đăng nhập bằng mục kiểm thử bên dưới để vào cấu hình.
+          </p>
+        </div>
+
+        <div class="border-t border-slate-200 pt-4 space-y-2.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Kiểm thử phân quyền nhanh</div>
+          <div class="flex gap-2">
+            <input id="test-email-input" type="email" value="lta23337@gmail.com" placeholder="Nhập email để kiểm tra quyền..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />
+            <button id="test-email-login-btn" type="button" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shrink-0">Vào App</button>
+          </div>
+          <p class="text-[11px] text-slate-400">Chỉ email chủ sở hữu hoặc email có trong tab Phân quyền mới mở được dữ liệu.</p>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Mobile Header -->
   <header class="lg:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-sm">
@@ -90,15 +126,25 @@
             <i data-lucide="sliders-horizontal" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Quản lý App con</span>
           </button>
+          <button id="nav-access-btn" type="button" data-nav="access" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left">
+            <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Phân quyền Google</span>
+          </button>
         </nav>
       </div>
     </div>
 
-    <div class="p-4 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between">
-      <span>Phiên bản Modular 1.0</span>
-      <span id="sync-indicator" class="inline-flex items-center gap-1.5 text-emerald-400">
-        <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Sẵn sàng
-      </span>
+    <div class="p-4 border-t border-slate-800 text-xs text-slate-400 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span id="sidebar-user-email" class="truncate text-slate-200 font-medium">Chưa đăng nhập</span>
+        <button id="sidebar-logout-btn" type="button" class="text-[11px] text-rose-400 hover:text-rose-300 shrink-0">Đăng xuất</button>
+      </div>
+      <div class="flex items-center justify-between text-[11px]">
+        <span>Phiên bản Modular 1.0</span>
+        <span id="sync-indicator" class="inline-flex items-center gap-1.5 text-emerald-400">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Sẵn sàng
+        </span>
+      </div>
     </div>
   </aside>
 
@@ -304,6 +350,51 @@
         return { valid: true };
       }
 
+      const OWNER_EMAIL = 'lta23337@gmail.com';
+
+      function normalizeEmail(email) {
+        return String(email || '').trim().toLowerCase();
+      }
+
+      function isOwner(email) {
+        return normalizeEmail(email) === OWNER_EMAIL;
+      }
+
+      function isUserAuthorized(email, accessList) {
+        const norm = normalizeEmail(email);
+        if (!norm) return false;
+        if (norm === OWNER_EMAIL) return true;
+        const entry = (accessList || []).find(function (u) { return normalizeEmail(u.email) === norm; });
+        return Boolean(entry && entry.allowed);
+      }
+
+      function canAccessApp(email, appId, accessList) {
+        const norm = normalizeEmail(email);
+        if (!isUserAuthorized(norm, accessList)) return false;
+        if (norm === OWNER_EMAIL) return true;
+        const entry = (accessList || []).find(function (u) { return normalizeEmail(u.email) === norm; });
+        return Boolean(entry && Array.isArray(entry.appIds) && entry.appIds.includes(appId));
+      }
+
+      function getVisibleApps(email, registry, accessList) {
+        return (registry || []).filter(function (app) {
+          return app.enabled !== false && canAccessApp(email, app.id, accessList);
+        });
+      }
+
+      function parseGoogleJwt(token) {
+        try {
+          const base64Url = token.split('.')[1];
+          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+          const jsonPayload = decodeURIComponent(atob(base64).split('').map(function (c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+          }).join(''));
+          return JSON.parse(jsonPayload);
+        } catch (e) {
+          return null;
+        }
+      }
+
       function buildGoogleSheetsPayload(registry, records, sheetsConfig) {
         return {
           action: 'sync_all',
@@ -319,7 +410,17 @@
                 return app.fields.map(function (f) { return row[f.key] !== undefined && row[f.key] !== null ? row[f.key] : ''; });
               })
             };
-          })
+          }).concat([{
+            id: '__access__',
+            sheetName: 'Phân quyền',
+            headers: ['Email', 'Họ tên', 'Cho phép', 'Ứng dụng con được phép'],
+            keys: ['email', 'name', 'allowed', 'appIds'],
+            rows: [
+              [OWNER_EMAIL, 'Ân (Chủ sở hữu)', 'Có', registry.map(function (a) { return a.id; }).join(',')]
+            ].concat((state.accessList || []).map(function (u) {
+              return [u.email, u.name || '', u.allowed ? 'Có' : 'Không', (u.appIds || []).join(',')];
+            }))
+          }])
         };
       }
 
@@ -342,6 +443,21 @@
             return obj;
           });
         });
+        const aclMod = payload.modules.find(function (m) { return m.sheetName === 'Phân quyền'; });
+        if (aclMod && Array.isArray(aclMod.rows)) {
+          const parsedAcl = [];
+          aclMod.rows.forEach(function (r) {
+            const em = normalizeEmail(r[0]);
+            if (!em || em === OWNER_EMAIL) return;
+            parsedAcl.push({
+              email: em,
+              name: String(r[1] || ''),
+              allowed: String(r[2] || '').trim().toLowerCase() === 'có',
+              appIds: String(r[3] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean)
+            });
+          });
+          nextRecords.__accessList__ = parsedAcl;
+        }
         return nextRecords;
       }
 
@@ -517,7 +633,12 @@
           spreadsheetId: '1JzqbEt2dDkDgA1G7nJEB4E_Txwy0jSaZPskyEqMXJSY',
           webAppUrl: 'https://script.google.com/macros/s/AKfycbyG_mUcy6u1E7VdcBcFRfnIzx9xhqlcVbVkuPd4-g09kyc68XATLvzIEtTR4QhdnB6k/exec',
           lastSyncAt: ''
-        }
+        },
+        authConfig: {
+          googleClientId: ''
+        },
+        currentUser: null,
+        accessList: []
       };
 
       let pendingCsvTargetAppId = null;
@@ -532,6 +653,9 @@
             state.registry = parsed.registry;
             state.records = parsed.records;
             if (parsed.sheetsConfig) state.sheetsConfig = parsed.sheetsConfig;
+            if (parsed.authConfig) state.authConfig = parsed.authConfig;
+            if (Array.isArray(parsed.accessList)) state.accessList = parsed.accessList;
+            if (parsed.currentUser) state.currentUser = parsed.currentUser;
           }
         } catch (e) {
           // Bỏ qua nếu localStorage bị chặn hoặc hỏng
@@ -544,7 +668,10 @@
             version: '1.0',
             registry: state.registry,
             records: state.records,
-            sheetsConfig: state.sheetsConfig
+            sheetsConfig: state.sheetsConfig,
+            authConfig: state.authConfig,
+            accessList: state.accessList,
+            currentUser: state.currentUser
           }));
         } catch (e) {
           // Bỏ qua lỗi quota hoặc sandbox
@@ -635,7 +762,7 @@
       // --- Render Sidebar ---
       function renderSidebar() {
         const listEl = document.getElementById('subapp-nav-list');
-        const enabledApps = state.registry.filter(function (a) { return a.enabled !== false; });
+        const enabledApps = getVisibleApps(state.currentUser && state.currentUser.email, state.registry, state.accessList);
         listEl.innerHTML = enabledApps.map(function (app) {
           const count = (state.records[app.id] || []).length;
           return '<button type="button" data-nav="app:' + escapeHtml(app.id) + '" class="nav-item w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium transition text-left">' +
@@ -675,7 +802,7 @@
         const overdueTasks = openTasks.filter(function (t) { return t.dueDate && t.dueDate < today; });
         const activeStaff = staff.filter(function (s) { return s.status === 'Đang làm việc'; });
         const lowStock = inventory.filter(function (i) { return Number(i.quantity) <= Number(i.minStock); });
-        const enabledApps = state.registry.filter(function (a) { return a.enabled !== false; });
+        const enabledApps = getVisibleApps(state.currentUser && state.currentUser.email, state.registry, state.accessList);
 
         return '' +
           '<section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">' +
@@ -1078,6 +1205,82 @@
           '</div>';
       }
 
+      function renderAccessView() {
+        const currentEmail = state.currentUser ? state.currentUser.email : '';
+        if (!isOwner(currentEmail)) {
+          return '<div class="bg-white p-6 rounded-xl border border-slate-200 text-xs text-rose-600">Chỉ chủ sở hữu (' + escapeHtml(OWNER_EMAIL) + ') mới có quyền quản lý phân quyền.</div>';
+        }
+        return '' +
+          '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">' +
+              '<div>' +
+                '<h2 class="text-sm font-semibold text-slate-900">Cấu hình Đăng nhập Google (OAuth Client ID)</h2>' +
+                '<p class="text-xs text-slate-500 mt-1">Nhập Google OAuth 2.0 Client ID để bật nút Đăng nhập bằng Google chính thức khi đưa web lên Netlify/GitHub Pages.</p>' +
+              '</div>' +
+              '<div>' +
+                '<label class="block text-xs font-medium text-slate-700 mb-1">Google OAuth Client ID</label>' +
+                '<input id="auth-client-id-input" type="text" value="' + escapeHtml((state.authConfig && state.authConfig.googleClientId) || '') + '" placeholder="1234567890-xxxx.apps.googleusercontent.com" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              '</div>' +
+              '<button id="save-client-id-btn" type="button" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium">Lưu Client ID</button>' +
+            '</div>' +
+
+            '<form id="add-acl-form" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+              '<h2 class="text-sm font-semibold text-slate-900">Cấp quyền cho người dùng mới</h2>' +
+              '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
+                '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">Email Google *</label>' +
+                  '<input name="email" type="email" required placeholder="nhanvien@gmail.com" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+                '</div>' +
+                '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">Họ tên</label>' +
+                  '<input name="name" type="text" placeholder="Ví dụ: Minh Anh" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+                '</div>' +
+              '</div>' +
+              '<div>' +
+                '<div class="text-xs font-medium text-slate-700 mb-1.5">Ứng dụng con được phép dùng:</div>' +
+                '<div class="flex flex-wrap gap-2">' +
+                  state.registry.map(function (app) {
+                    return '<label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs cursor-pointer">' +
+                      '<input type="checkbox" name="appIds" value="' + escapeHtml(app.id) + '" checked class="rounded border-slate-300" />' +
+                      '<span>' + escapeHtml(app.name) + '</span>' +
+                    '</label>';
+                  }).join('') +
+                '</div>' +
+              '</div>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">Thêm vào danh sách cho phép</button>' +
+            '</form>' +
+          '</div>' +
+
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div>' +
+                '<h3 class="text-sm font-semibold text-slate-900">Danh sách Email được cấp quyền</h3>' +
+                '<p class="text-xs text-slate-500">Chủ sở hữu (' + escapeHtml(OWNER_EMAIL) + ') luôn có toàn quyền. Bấm Đẩy dữ liệu ở mục Google Sheets để đồng bộ tab Phân quyền.</p>' +
+              '</div>' +
+            '</div>' +
+            (state.accessList.length === 0
+              ? '<p class="text-xs text-slate-400 py-3">Chưa thêm người dùng nào. Hiện tại chỉ có tài khoản của Ân truy cập được.</p>'
+              : '<div class="divide-y divide-slate-100">' +
+                state.accessList.map(function (u) {
+                  return '<div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+                    '<div>' +
+                      '<div class="flex items-center gap-2">' +
+                        '<span class="text-xs font-semibold text-slate-900">' + escapeHtml(u.email) + '</span>' +
+                        (u.name ? '<span class="text-xs text-slate-500">(' + escapeHtml(u.name) + ')</span>' : '') +
+                        '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium border ' + (u.allowed ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200') + '">' + (u.allowed ? 'Cho phép' : 'Đang chặn') + '</span>' +
+                      '</div>' +
+                      '<div class="text-[11px] text-slate-500 mt-1">App con: ' + escapeHtml((u.appIds || []).join(', ') || 'Không có') + '</div>' +
+                    '</div>' +
+                    '<div class="flex items-center gap-2">' +
+                      '<button type="button" data-toggle-acl="' + escapeHtml(u.email) + '" class="px-3 py-1.5 rounded-lg border text-xs font-medium ' + (u.allowed ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700') + '">' + (u.allowed ? 'Chặn truy cập' : 'Mở lại') + '</button>' +
+                      '<button type="button" data-del-acl="' + escapeHtml(u.email) + '" class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium">Xóa</button>' +
+                    '</div>' +
+                  '</div>';
+                }).join('') +
+              '</div>') +
+          '</div>';
+      }
+
       // --- Modals ---
       function openAddSubAppModal() {
         const html = '' +
@@ -1345,7 +1548,77 @@
       }
 
       // --- Main Render & Event Binding ---
+      function initGoogleSignInButton() {
+        const clientId = (state.authConfig && state.authConfig.googleClientId) || '';
+        const btnWrap = document.getElementById('google-signin-btn');
+        const missingNote = document.getElementById('google-client-missing-note');
+        if (!btnWrap) return;
+        if (clientId && window.google && window.google.accounts && window.google.accounts.id) {
+          missingNote.classList.add('hidden');
+          btnWrap.innerHTML = '';
+          window.google.accounts.id.initialize({
+            client_id: clientId,
+            callback: function (response) {
+              const profile = parseGoogleJwt(response.credential);
+              if (profile && profile.email) {
+                state.currentUser = { email: normalizeEmail(profile.email), name: profile.name || profile.email };
+                saveState();
+                render();
+              } else {
+                showToast('Không đọc được thông tin tài khoản Google.', 'error');
+              }
+            }
+          });
+          window.google.accounts.id.renderButton(btnWrap, { theme: 'outline', size: 'large', width: 280, text: 'signin_with' });
+        } else {
+          btnWrap.innerHTML = '';
+          missingNote.classList.remove('hidden');
+        }
+      }
+
+      function renderAuthGate() {
+        const gate = document.getElementById('auth-gate');
+        const deniedBox = document.getElementById('auth-denied-box');
+        const deniedMsg = document.getElementById('auth-denied-msg');
+        const signinBox = document.getElementById('auth-signin-box');
+        const userEmail = state.currentUser ? state.currentUser.email : '';
+        const authorized = isUserAuthorized(userEmail, state.accessList);
+
+        if (authorized) {
+          gate.classList.add('hidden');
+          gate.classList.remove('flex');
+          return true;
+        }
+        gate.classList.remove('hidden');
+        gate.classList.add('flex');
+        if (userEmail) {
+          deniedBox.classList.remove('hidden');
+          deniedMsg.textContent = 'Email "' + userEmail + '" chưa được Ân cấp phép hoặc đang bị chặn truy cập.';
+          signinBox.classList.add('hidden');
+        } else {
+          deniedBox.classList.add('hidden');
+          signinBox.classList.remove('hidden');
+          initGoogleSignInButton();
+        }
+        return false;
+      }
+
       function render() {
+        if (!renderAuthGate()) return;
+        const currentEmail = state.currentUser ? state.currentUser.email : '';
+        const ownerMode = isOwner(currentEmail);
+        document.getElementById('sidebar-user-email').textContent = currentEmail;
+
+        const accessBtn = document.getElementById('nav-access-btn');
+        if (accessBtn) accessBtn.classList.toggle('hidden', !ownerMode);
+        ['sidebar-add-app-btn', 'topbar-add-app-btn', 'mobile-add-app-btn'].forEach(function (bid) {
+          const el = document.getElementById(bid);
+          if (el) el.classList.toggle('hidden', !ownerMode);
+        });
+        document.querySelectorAll('[data-nav="registry"]').forEach(function (el) {
+          el.classList.toggle('hidden', !ownerMode);
+        });
+
         renderSidebar();
         const mainView = document.getElementById('main-view');
         const titleEl = document.getElementById('page-title');
@@ -1370,6 +1643,11 @@
           });
         } else if (state.activeNav.indexOf('app:') === 0) {
           const appId = state.activeNav.slice(4);
+          if (!canAccessApp(currentEmail, appId, state.accessList)) {
+            state.activeNav = 'dashboard';
+            render();
+            return;
+          }
           const app = state.registry.find(function (a) { return a.id === appId; });
           titleEl.textContent = app ? app.name : 'Ứng dụng con';
           subtitleEl.textContent = app ? app.description : '';
@@ -1525,6 +1803,10 @@
               if (!res.ok) throw new Error('HTTP ' + res.status);
               const data = await res.json();
               const nextRecords = parseSheetsPullPayload(state.registry, data);
+              if (Array.isArray(nextRecords.__accessList__)) {
+                state.accessList = nextRecords.__accessList__;
+                delete nextRecords.__accessList__;
+              }
               Object.keys(nextRecords).forEach(function (appId) {
                 state.records[appId] = nextRecords[appId];
               });
@@ -1563,6 +1845,63 @@
                 render();
                 showToast('Đã xóa ứng dụng con.');
               });
+            });
+          });
+        } else if (state.activeNav === 'access') {
+          titleEl.textContent = 'Phân quyền Google';
+          subtitleEl.textContent = 'Quản lý danh sách email được phép đăng nhập và sử dụng từng ứng dụng con.';
+          mobileSubEl.textContent = 'Phân quyền';
+          mainView.innerHTML = renderAccessView();
+
+          const saveCidBtn = document.getElementById('save-client-id-btn');
+          if (saveCidBtn) {
+            saveCidBtn.addEventListener('click', function () {
+              state.authConfig.googleClientId = document.getElementById('auth-client-id-input').value.trim();
+              saveState();
+              showToast('Đã lưu Google OAuth Client ID.');
+            });
+          }
+          const addAclForm = document.getElementById('add-acl-form');
+          if (addAclForm) {
+            addAclForm.addEventListener('submit', function (e) {
+              e.preventDefault();
+              const fd = new FormData(e.target);
+              const em = normalizeEmail(fd.get('email'));
+              if (!em || em === OWNER_EMAIL) {
+                showToast('Email không hợp lệ hoặc trùng tài khoản chủ sở hữu.', 'warning');
+                return;
+              }
+              const appIds = fd.getAll('appIds');
+              const existingIdx = state.accessList.findIndex(function (u) { return normalizeEmail(u.email) === em; });
+              const entry = { email: em, name: String(fd.get('name') || '').trim(), allowed: true, appIds: appIds };
+              if (existingIdx !== -1) state.accessList[existingIdx] = entry;
+              else state.accessList.push(entry);
+              saveState();
+              render();
+              showToast('Đã cấp quyền cho ' + em + '. Hãy bấm Đẩy dữ liệu lên Sheet để đồng bộ.');
+            });
+          }
+          document.querySelectorAll('[data-toggle-acl]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const targetEmail = btn.getAttribute('data-toggle-acl');
+              state.accessList = state.accessList.map(function (u) {
+                return normalizeEmail(u.email) === normalizeEmail(targetEmail)
+                  ? Object.assign({}, u, { allowed: !u.allowed })
+                  : u;
+              });
+              saveState();
+              render();
+            });
+          });
+          document.querySelectorAll('[data-del-acl]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const targetEmail = btn.getAttribute('data-del-acl');
+              state.accessList = state.accessList.filter(function (u) {
+                return normalizeEmail(u.email) !== normalizeEmail(targetEmail);
+              });
+              saveState();
+              render();
+              showToast('Đã xóa ' + targetEmail + ' khỏi danh sách.');
             });
           });
         }
@@ -1667,6 +2006,26 @@
         reader.readAsText(file, 'UTF-8');
         e.target.value = '';
       });
+
+      document.getElementById('test-email-login-btn').addEventListener('click', function () {
+        const em = normalizeEmail(document.getElementById('test-email-input').value);
+        if (!em) {
+          showToast('Vui lòng nhập địa chỉ email.', 'warning');
+          return;
+        }
+        state.currentUser = { email: em, name: em };
+        saveState();
+        render();
+      });
+
+      function handleLogout() {
+        state.currentUser = null;
+        state.activeNav = 'dashboard';
+        saveState();
+        render();
+      }
+      document.getElementById('auth-switch-btn').addEventListener('click', handleLogout);
+      document.getElementById('sidebar-logout-btn').addEventListener('click', handleLogout);
 
       loadState();
       render();
