@@ -323,6 +323,28 @@
         };
       }
 
+      function parseSheetsPullPayload(registry, payload) {
+        if (!payload || typeof payload !== 'object' || !payload.ok || !Array.isArray(payload.modules)) {
+          throw new Error((payload && payload.error) || 'Phản hồi từ Google Sheets không hợp lệ.');
+        }
+        const nextRecords = {};
+        payload.modules.forEach(function (mod) {
+          const app = registry.find(function (a) { return a.id === mod.id || a.name === mod.sheetName; });
+          if (!app || !Array.isArray(mod.rows)) return;
+          nextRecords[app.id] = mod.rows.map(function (rowArr, idx) {
+            const obj = { id: 'gs-' + app.id + '-' + Date.now() + '-' + idx };
+            app.fields.forEach(function (f, colIdx) {
+              let val = rowArr[colIdx] !== undefined && rowArr[colIdx] !== null ? rowArr[colIdx] : '';
+              if (f.type === 'number') val = Number(val) || 0;
+              else val = String(val);
+              obj[f.key] = val;
+            });
+            return obj;
+          });
+        });
+        return nextRecords;
+      }
+
       function toCsvString(fields, rows) {
         const esc = function (v) {
           const s = String(v === null || v === undefined ? '' : v);
@@ -492,8 +514,8 @@
         registry: createDefaultRegistry(),
         records: createSampleRecords(),
         sheetsConfig: {
-          spreadsheetId: '',
-          webAppUrl: '',
+          spreadsheetId: '1JzqbEt2dDkDgA1G7nJEB4E_Txwy0jSaZPskyEqMXJSY',
+          webAppUrl: 'https://script.google.com/macros/s/AKfycbyG_mUcy6u1E7VdcBcFRfnIzx9xhqlcVbVkuPd4-g09kyc68XATLvzIEtTR4QhdnB6k/exec',
           lastSyncAt: ''
         }
       };
@@ -948,6 +970,20 @@
           '  } catch (err) {',
           '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) })).setMimeType(ContentService.MimeType.JSON);',
           '  }',
+          '}',
+          '',
+          'function doGet(e) {',
+          '  try {',
+          '    var sheetId = (e && e.parameter && e.parameter.spreadsheetId) ? e.parameter.spreadsheetId : "";',
+          '    var ss = sheetId ? SpreadsheetApp.openById(sheetId) : SpreadsheetApp.getActiveSpreadsheet();',
+          '    var modules = ss.getSheets().map(function(sh) {',
+          '      var values = sh.getDataRange().getValues();',
+          '      return { sheetName: sh.getName(), headers: values[0] || [], rows: values.slice(1) };',
+          '    });',
+          '    return ContentService.createTextOutput(JSON.stringify({ ok: true, modules: modules })).setMimeType(ContentService.MimeType.JSON);',
+          '  } catch (err) {',
+          '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) })).setMimeType(ContentService.MimeType.JSON);',
+          '  }',
           '}'
         ].join('\n');
       }
@@ -975,6 +1011,9 @@
                 '<button id="sheets-save-config-btn" type="button" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium">Lưu cấu hình</button>' +
                 '<button id="sheets-push-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' +
                   '<i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> Đẩy dữ liệu lên Sheet' +
+                '</button>' +
+                '<button id="sheets-pull-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">' +
+                  '<i data-lucide="cloud-download" class="w-3.5 h-3.5"></i> Kéo dữ liệu từ Sheet' +
                 '</button>' +
               '</div>' +
               (state.sheetsConfig.lastSyncAt
@@ -1468,6 +1507,33 @@
               showToast('Đã gửi dữ liệu đồng bộ lên Google Sheets.');
             } catch (err) {
               showToast('Không thể kết nối trực tiếp tới URL Google Apps Script: ' + err.message, 'error');
+            }
+          });
+          document.getElementById('sheets-pull-btn').addEventListener('click', async function () {
+            const url = document.getElementById('sheets-url-input').value.trim();
+            const sheetId = document.getElementById('sheets-id-input').value.trim();
+            if (!url || url.indexOf('https://') !== 0) {
+              showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
+              return;
+            }
+            state.sheetsConfig.webAppUrl = url;
+            state.sheetsConfig.spreadsheetId = sheetId;
+            saveState();
+            try {
+              const targetUrl = sheetId ? url + (url.indexOf('?') !== -1 ? '&' : '?') + 'spreadsheetId=' + encodeURIComponent(sheetId) : url;
+              const res = await fetch(targetUrl, { method: 'GET' });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              const nextRecords = parseSheetsPullPayload(state.registry, data);
+              Object.keys(nextRecords).forEach(function (appId) {
+                state.records[appId] = nextRecords[appId];
+              });
+              state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
+              saveState();
+              render();
+              showToast('Đã kéo dữ liệu mới nhất từ Google Sheets về máy.');
+            } catch (err) {
+              showToast('Không thể kéo dữ liệu từ Google Sheets: ' + err.message, 'error');
             }
           });
         } else if (state.activeNav === 'registry') {
