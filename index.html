@@ -47,6 +47,14 @@
             Đang kết nối cổng xác thực Google...
           </p>
         </div>
+        <div id="auth-preview-box" class="hidden pt-2 border-t border-slate-100 space-y-2 text-center">
+          <button id="auth-preview-btn" type="button" class="w-full px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition border border-slate-200">
+            Xem thử giao diện (Chế độ xem trước)
+          </button>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Chế độ này chỉ hiển thị ngoài tên miền chính thức và không ghi đè dữ liệu lên Google Sheets.
+          </p>
+        </div>
       </div>
 
       <div class="pt-4 border-t border-slate-100 flex items-center justify-center gap-2 text-[11px] text-slate-400">
@@ -186,6 +194,12 @@
           <span>Thêm ứng dụng con</span>
         </button>
       </div>
+    </div>
+
+    <!-- Preview Mode Banner (chỉ hiện khi xem thử ngoài GitHub Pages) -->
+    <div id="preview-mode-banner" class="hidden bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800">
+      <span><strong>Chế độ xem thử giao diện:</strong> Thay đổi trong chế độ này chỉ dùng để kiểm tra thử và không đồng bộ lên Google Sheets thật.</span>
+      <button id="exit-preview-btn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-medium shrink-0">Thoát xem thử</button>
     </div>
 
     <!-- Dynamic View Container -->
@@ -707,6 +721,233 @@
         });
       }
 
+      function createSampleInventoryLogs() {
+        return [
+          {
+            id: 'il-1',
+            date: '2026-12-10',
+            time: '09:15',
+            type: 'out',
+            itemId: 'i-1',
+            itemSku: 'VT-001',
+            itemName: 'Thùng đóng gói loại lớn',
+            unit: 'Cái',
+            qty: 30,
+            recipient: 'Bộ Tham mưu',
+            personInCharge: 'Minh Anh',
+            note: 'Cấp phát đóng gói hồ sơ tháng 12',
+            balanceAfter: 120,
+            createdBy: 'Quốc Bảo'
+          },
+          {
+            id: 'il-2',
+            date: '2026-12-11',
+            time: '14:20',
+            type: 'out',
+            itemId: 'i-3',
+            itemSku: 'VT-003',
+            itemName: 'Băng keo niêm phong',
+            unit: 'Cuộn',
+            qty: 10,
+            recipient: 'Cục HC-KT',
+            personInCharge: 'Quốc Bảo',
+            note: 'Cấp phát đợt 1',
+            balanceAfter: 35,
+            createdBy: 'Quốc Bảo'
+          },
+          {
+            id: 'il-3',
+            date: '2026-12-08',
+            time: '08:30',
+            type: 'in',
+            itemId: 'i-1',
+            itemSku: 'VT-001',
+            itemName: 'Thùng đóng gói loại lớn',
+            unit: 'Cái',
+            qty: 50,
+            recipient: 'Kho tổng',
+            personInCharge: 'Quốc Bảo',
+            note: 'Nhập bổ sung đầu tháng',
+            balanceAfter: 150,
+            createdBy: 'Ân'
+          }
+        ];
+      }
+
+      function applyInventoryTransaction(inventoryRows, logs, tx) {
+        const items = Array.isArray(inventoryRows) ? inventoryRows.slice() : [];
+        const logList = Array.isArray(logs) ? logs.slice() : [];
+        if (!tx || !tx.itemId) throw new Error('Vui lòng chọn vật tư.');
+        const qty = Math.floor(Math.abs(Number(tx.qty) || 0));
+        if (qty <= 0) throw new Error('Số lượng phải lớn hơn 0.');
+        const target = items.find(function (i) { return i.id === tx.itemId; });
+        if (!target) throw new Error('Không tìm thấy vật tư trong Kho tổng.');
+        const curQty = Number(target.quantity) || 0;
+        const isIn = tx.type === 'in';
+        if (!isIn && qty > curQty) {
+          throw new Error('Số lượng cấp phát (' + qty + ') vượt quá tồn Kho tổng (' + curQty + ' ' + (target.unit || '') + ').');
+        }
+        const nextQty = isIn ? curQty + qty : curQty - qty;
+        const nextItems = items.map(function (i) {
+          return i.id === tx.itemId ? Object.assign({}, i, { quantity: nextQty }) : i;
+        });
+        const now = new Date();
+        const defDate = now.toISOString().slice(0, 10);
+        const defTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        const entry = {
+          id: tx.id || ('il-' + Date.now() + '-' + Math.floor(Math.random() * 1000)),
+          date: extractIsoDateOnly(String(tx.date || defDate)) || defDate,
+          time: String(tx.time || defTime).slice(0, 5),
+          type: isIn ? 'in' : 'out',
+          itemId: target.id,
+          itemSku: String(target.sku || ''),
+          itemName: String(target.itemName || ''),
+          unit: String(target.unit || ''),
+          qty: qty,
+          recipient: String(tx.recipient || (isIn ? 'Kho tổng' : 'Chưa rõ')).trim() || (isIn ? 'Kho tổng' : 'Chưa rõ'),
+          personInCharge: String(tx.personInCharge || '').trim(),
+          note: String(tx.note || '').trim(),
+          balanceAfter: nextQty,
+          createdBy: String(tx.createdBy || '').trim()
+        };
+        return {
+          inventory: nextItems,
+          logs: [entry].concat(logList),
+          entry: entry
+        };
+      }
+
+      function computeInventoryOverview(inventoryRows, logs, monthFilter) {
+        const items = Array.isArray(inventoryRows) ? inventoryRows : [];
+        const allLogs = Array.isArray(logs) ? logs : [];
+        const filteredLogs = (!monthFilter || monthFilter === 'ALL')
+          ? allLogs
+          : allLogs.filter(function (l) {
+              return extractIsoDateOnly(String(l.date || '')).slice(0, 7) === monthFilter;
+            });
+
+        let totalMasterQty = 0;
+        let lowStockCount = 0;
+        const perItem = {};
+        items.forEach(function (it) {
+          const q = Number(it.quantity) || 0;
+          const m = Number(it.minStock) || 0;
+          totalMasterQty += q;
+          if (q <= m) lowStockCount++;
+          perItem[it.id] = {
+            issuedTotal: 0,
+            receivedTotal: 0,
+            issueCount: 0,
+            lastIssuedAt: '',
+            lastIssuedSort: '',
+            lastRecipient: '',
+            lastIssuedQty: 0
+          };
+        });
+
+        let issuedQty = 0;
+        let receivedQty = 0;
+        let issueCount = 0;
+        filteredLogs.forEach(function (l) {
+          const q = Number(l.qty) || 0;
+          const d = extractIsoDateOnly(String(l.date || ''));
+          const t = String(l.time || '');
+          const sortKey = d + ' ' + t;
+          const p = perItem[l.itemId];
+          if (l.type === 'in') {
+            receivedQty += q;
+            if (p) p.receivedTotal += q;
+          } else {
+            issuedQty += q;
+            issueCount++;
+            if (p) {
+              p.issuedTotal += q;
+              p.issueCount++;
+              if (!p.lastIssuedSort || sortKey >= p.lastIssuedSort) {
+                p.lastIssuedSort = sortKey;
+                p.lastIssuedAt = d + (t ? ' ' + t : '');
+                p.lastRecipient = l.recipient || '';
+                p.lastIssuedQty = q;
+              }
+            }
+          }
+        });
+
+        return {
+          totalSkus: items.length,
+          totalMasterQty: totalMasterQty,
+          lowStockCount: lowStockCount,
+          issuedQty: issuedQty,
+          receivedQty: receivedQty,
+          issueCount: issueCount,
+          logCount: filteredLogs.length,
+          perItem: perItem
+        };
+      }
+
+      function summarizeInventoryByRecipient(logs, monthFilter) {
+        const allLogs = Array.isArray(logs) ? logs : [];
+        const outLogs = allLogs.filter(function (l) {
+          if (l.type !== 'out') return false;
+          if (monthFilter && monthFilter !== 'ALL') {
+            return extractIsoDateOnly(String(l.date || '')).slice(0, 7) === monthFilter;
+          }
+          return true;
+        });
+        const map = {};
+        outLogs.forEach(function (l) {
+          const rec = String(l.recipient || 'Chưa rõ').trim() || 'Chưa rõ';
+          if (!map[rec]) {
+            map[rec] = {
+              recipient: rec,
+              totalQty: 0,
+              txCount: 0,
+              lastSort: '',
+              lastAt: '',
+              itemMap: {}
+            };
+          }
+          const g = map[rec];
+          const q = Number(l.qty) || 0;
+          g.totalQty += q;
+          g.txCount++;
+          const d = extractIsoDateOnly(String(l.date || ''));
+          const tm = String(l.time || '');
+          const sortKey = d + ' ' + tm;
+          if (!g.lastSort || sortKey >= g.lastSort) {
+            g.lastSort = sortKey;
+            g.lastAt = d + (tm ? ' ' + tm : '');
+          }
+          const ik = l.itemId || l.itemName || 'Khác';
+          if (!g.itemMap[ik]) {
+            g.itemMap[ik] = {
+              itemId: l.itemId || '',
+              itemSku: l.itemSku || '',
+              itemName: l.itemName || 'Vật tư',
+              unit: l.unit || '',
+              qty: 0,
+              count: 0,
+              lastAt: ''
+            };
+          }
+          g.itemMap[ik].qty += q;
+          g.itemMap[ik].count++;
+          if (!g.itemMap[ik].lastAt || sortKey >= g.itemMap[ik].lastAt) {
+            g.itemMap[ik].lastAt = d + (tm ? ' ' + tm : '');
+          }
+        });
+        return Object.keys(map).map(function (k) {
+          const g = map[k];
+          return {
+            recipient: g.recipient,
+            totalQty: g.totalQty,
+            txCount: g.txCount,
+            lastAt: g.lastAt,
+            items: Object.keys(g.itemMap).map(function (ik) { return g.itemMap[ik]; }).sort(function (a, b) { return b.qty - a.qty; })
+          };
+        }).sort(function (a, b) { return b.totalQty - a.totalQty; });
+      }
+
       function validateBackupPayload(payload) {
         if (!payload || typeof payload !== 'object') {
           return { valid: false, error: 'Dữ liệu sao lưu không phải định dạng JSON hợp lệ.' };
@@ -734,6 +975,18 @@
 
       function isOwner(email) {
         return normalizeEmail(email) === OWNER_EMAIL;
+      }
+
+      function isPreviewHostnameAllowed(hostname) {
+        const h = String(hostname || '').trim().toLowerCase();
+        return h !== 'lta23337-ai.github.io';
+      }
+
+      function isPreviewModeActive() {
+        if (!isPreviewHostnameAllowed(typeof window !== 'undefined' && window.location ? window.location.hostname : '')) {
+          return false;
+        }
+        return Boolean(state && state.currentUser && state.currentUser.isPreview);
       }
 
       function isUserAuthorized(email, accessList) {
@@ -924,6 +1177,14 @@
             headers: ['Tên đơn vị', 'Số dư ban đầu'],
             keys: ['unitName', 'openingBalance'],
             rows: [[fd.unitName || 'Công ty', Number(fd.openingBalance) || 0]]
+          }, {
+            id: '__inventory_logs__',
+            sheetName: 'Kho - Lịch sử cấp phát',
+            headers: ['ID', 'Ngày', 'Giờ', 'Loại GD', 'ID Vật tư', 'Mã VT', 'Tên vật tư', 'ĐVT', 'Số lượng', 'Đầu mối nhận / Nguồn', 'Người nhận / Thực hiện', 'Ghi chú', 'Tồn sau GD', 'Người lập'],
+            keys: ['id', 'date', 'time', 'type', 'itemId', 'itemSku', 'itemName', 'unit', 'qty', 'recipient', 'personInCharge', 'note', 'balanceAfter', 'createdBy'],
+            rows: ((typeof state !== 'undefined' && Array.isArray(state.inventoryLogs)) ? state.inventoryLogs : []).slice(0, 500).map(function (l) {
+              return [l.id, l.date || '', l.time || '', l.type === 'in' ? 'Nhập kho' : 'Cấp phát', l.itemId || '', l.itemSku || '', l.itemName || '', l.unit || '', Number(l.qty) || 0, l.recipient || '', l.personInCharge || '', l.note || '', Number(l.balanceAfter) || 0, l.createdBy || ''];
+            })
           }])
         };
       }
@@ -1084,6 +1345,28 @@
               };
             }) : null
           };
+        }
+        const invLogMod = payload.modules.find(function (m) { return m.id === '__inventory_logs__' || m.sheetName === 'Kho - Lịch sử cấp phát'; });
+        if (invLogMod && Array.isArray(invLogMod.rows)) {
+          nextRecords.__inventoryLogs__ = invLogMod.rows.map(function (r, idx) {
+            const typeStr = String(r[3] || '').trim().toLowerCase();
+            return {
+              id: String(r[0] || ('il-' + idx)),
+              date: extractIsoDateOnly(String(r[1] || '')),
+              time: String(r[2] || '').slice(0, 5),
+              type: (typeStr === 'nhập kho' || typeStr === 'in') ? 'in' : 'out',
+              itemId: String(r[4] || ''),
+              itemSku: String(r[5] || ''),
+              itemName: String(r[6] || ''),
+              unit: String(r[7] || ''),
+              qty: Number(r[8]) || 0,
+              recipient: String(r[9] || ''),
+              personInCharge: String(r[10] || ''),
+              note: String(r[11] || ''),
+              balanceAfter: Number(r[12]) || 0,
+              createdBy: String(r[13] || '')
+            };
+          });
         }
         return nextRecords;
       }
@@ -1396,7 +1679,12 @@
         financeReportPeriod: 'ALL',
         financeCatBreakdownType: 'Chi',
         financeQuickDraft: null,
-        financeData: createSampleFinanceData()
+        financeData: createSampleFinanceData(),
+        inventoryTab: 'master',
+        inventoryLogTypeFilter: 'ALL',
+        inventoryLogRecipientFilter: 'ALL',
+        inventoryLogMonthFilter: 'ALL',
+        inventoryLogs: createSampleInventoryLogs()
       };
 
       let pendingCsvTargetAppId = null;
@@ -1417,6 +1705,7 @@
             if (parsed.waterData && Array.isArray(parsed.waterData.units)) state.waterData = parsed.waterData;
             if (parsed.financeData && Array.isArray(parsed.financeData.transactions)) state.financeData = parsed.financeData;
             if (Array.isArray(parsed.auditLogs)) state.auditLogs = parsed.auditLogs;
+            if (Array.isArray(parsed.inventoryLogs)) state.inventoryLogs = parsed.inventoryLogs;
             const tApp = state.registry.find(function (a) { return a.id === 'tasks'; });
             if (tApp && Array.isArray(tApp.fields)) {
               if (!tApp.fields.some(function (f) { return f.key === 'progress'; })) tApp.fields.push({ key: 'progress', label: 'Tiến độ (%)', type: 'number', required: false });
@@ -1445,8 +1734,10 @@
             sheetsConfig: state.sheetsConfig,
             authConfig: state.authConfig,
             accessList: state.accessList,
-            currentUser: state.currentUser,
+            currentUser: (state.currentUser && state.currentUser.isPreview) ? null : state.currentUser,
             waterData: state.waterData,
+            financeData: state.financeData,
+            inventoryLogs: state.inventoryLogs,
             auditLogs: state.auditLogs
           }));
         } catch (e) {
@@ -1901,6 +2192,326 @@
           '</div>';
 
         return toolbarHtml + tableHtml + cardsHtml;
+      }
+
+      // --- Render Quản lý Vật chất & Kho (Kho tổng & Cấp phát đầu mối) ---
+      const INVENTORY_RECIPIENT_PRESETS = ['Bộ Tham mưu', 'Cục Chính trị', 'Cục HC-KT', 'Văn phòng', 'Đội giao hàng', 'Kho phụ / Dự phòng'];
+
+      function renderInventoryModule() {
+        const items = state.records.inventory || [];
+        const logs = (state.inventoryLogs || []).slice().sort(function (a, b) {
+          const ka = (extractIsoDateOnly(String(a.date || '')) + ' ' + String(a.time || ''));
+          const kb = (extractIsoDateOnly(String(b.date || '')) + ' ' + String(b.time || ''));
+          return kb.localeCompare(ka);
+        });
+        const tab = state.inventoryTab || 'master';
+        const mFilter = state.inventoryLogMonthFilter || 'ALL';
+        const ov = computeInventoryOverview(items, logs, mFilter);
+
+        const monthSet = {};
+        logs.forEach(function (l) {
+          const m = extractIsoDateOnly(String(l.date || '')).slice(0, 7);
+          if (m.length === 7) monthSet[m] = true;
+        });
+        const months = Object.keys(monthSet).sort().reverse();
+        const fmtMonth = function (m) {
+          if (!m || m === 'ALL') return 'Tất cả thời gian';
+          const p = m.split('-');
+          return p.length === 2 ? 'Tháng ' + p[1] + '/' + p[0] : m;
+        };
+        const fmtLogDateTime = function (d, t) {
+          const dStr = formatDateVN(d);
+          return t ? (t + ' · ' + dStr) : dStr;
+        };
+
+        const headerHtml = '' +
+          '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-4">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+              '<div>' +
+                '<h2 class="text-base font-bold text-slate-900">Kho Tổng &amp; Cấp Phát Đầu Mối</h2>' +
+                '<p class="text-xs text-slate-500 mt-0.5">Theo dõi tồn kho tổng, lịch sử nhập kho, cấp phát cho từng đầu mối (số lượng, thời gian) và tồn kho còn lại.</p>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<button id="inv-quick-in-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium shadow-sm">+ Nhập kho tổng</button>' +
+                '<button id="inv-quick-out-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium shadow-sm">Cấp phát đầu mối</button>' +
+                '<button id="inv-add-item-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-sm">+ Thêm vật tư</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">' +
+              '<div class="flex flex-wrap gap-2">' +
+                '<button type="button" data-inv-tab="master" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (tab === 'master' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">Kho tổng (' + items.length + ')</button>' +
+                '<button type="button" data-inv-tab="issue" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (tab === 'issue' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">Lịch sử nhập &amp; cấp phát (' + logs.length + ')</button>' +
+                '<button type="button" data-inv-tab="by_unit" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (tab === 'by_unit' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">Tổng hợp theo đầu mối</button>' +
+              '</div>' +
+              '<div class="flex items-center gap-2">' +
+                '<select id="inv-month-filter" class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  '<option value="ALL"' + (mFilter === 'ALL' ? ' selected' : '') + '>Tất cả thời gian</option>' +
+                  months.map(function (m) {
+                    return '<option value="' + escapeHtml(m) + '"' + (mFilter === m ? ' selected' : '') + '>' + escapeHtml(fmtMonth(m)) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Mặt hàng Kho tổng</div><div class="text-xl font-bold text-slate-900 mt-1">' + ov.totalSkus + ' loại</div><div class="text-[11px] text-slate-500 mt-0.5">Đang quản lý theo mã VT</div></div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Tổng tồn kho hiện tại</div><div class="text-xl font-bold text-blue-600 mt-1">' + ov.totalMasterQty + '</div><div class="text-[11px] text-slate-500 mt-0.5">Tổng số lượng còn tại kho</div></div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Đã cấp phát (' + escapeHtml(fmtMonth(mFilter)) + ')</div><div class="text-xl font-bold text-amber-600 mt-1">' + ov.issuedQty + '</div><div class="text-[11px] text-slate-500 mt-0.5">' + ov.issueCount + ' lượt cấp · Nhập: +' + ov.receivedQty + '</div></div>' +
+            '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm"><div class="text-[11px] font-semibold uppercase text-slate-400">Cảnh báo tồn thấp</div><div class="text-xl font-bold ' + (ov.lowStockCount > 0 ? 'text-rose-600' : 'text-emerald-600') + ' mt-1">' + ov.lowStockCount + ' loại</div><div class="text-[11px] text-slate-500 mt-0.5">' + (ov.lowStockCount > 0 ? 'Cần nhập bổ sung' : 'Tồn kho an toàn') + '</div></div>' +
+          '</div>';
+
+        let bodyHtml = '';
+        if (tab === 'master') {
+          const q = (state.searchQuery || '').trim().toLowerCase();
+          const filteredItems = items.filter(function (it) {
+            if (!q) return true;
+            return (String(it.sku || '') + ' ' + String(it.itemName || '') + ' ' + String(it.note || '')).toLowerCase().indexOf(q) !== -1;
+          });
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-2">' +
+              '<input id="inv-search-input" type="text" value="' + escapeHtml(state.searchQuery) + '" placeholder="Tìm mã VT, tên vật tư..." class="px-3 py-2 text-xs rounded-lg border border-slate-200 min-w-[200px] flex-1 max-w-xs focus:outline-none focus:border-blue-500" />' +
+              '<div class="flex items-center gap-2">' +
+                '<button id="inv-export-master-csv" type="button" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">Xuất CSV Kho tổng</button>' +
+              '</div>' +
+            '</div>' +
+            (filteredItems.length === 0
+              ? '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Chưa có vật tư nào phù hợp.</div>'
+              : '<div class="hidden md:block bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+                  '<div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs">' +
+                    '<thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">' +
+                      '<th class="px-4 py-3">Mã VT</th><th class="px-4 py-3">Tên vật tư</th><th class="px-4 py-3 text-right">Tồn kho tổng</th><th class="px-4 py-3 text-right">Đã cấp phát</th><th class="px-4 py-3">Lần cấp gần nhất</th><th class="px-4 py-3">Trạng thái</th><th class="px-4 py-3 text-right">Thao tác</th>' +
+                    '</tr></thead>' +
+                    '<tbody class="divide-y divide-slate-100">' +
+                      filteredItems.map(function (it) {
+                        const st = ov.perItem[it.id] || { issuedTotal: 0, receivedTotal: 0, lastIssuedAt: '', lastRecipient: '', lastIssuedQty: 0 };
+                        const isLow = Number(it.quantity) <= Number(it.minStock);
+                        const lastText = st.lastIssuedAt
+                          ? '<div class="font-medium text-slate-800">' + escapeHtml(st.lastRecipient) + ' (-' + st.lastIssuedQty + ' ' + escapeHtml(it.unit || '') + ')</div><div class="text-[11px] text-slate-400">' + escapeHtml(formatDateVN(st.lastIssuedAt.slice(0, 10))) + (st.lastIssuedAt.length > 10 ? ' · ' + escapeHtml(st.lastIssuedAt.slice(11)) : '') + '</div>'
+                          : '<span class="text-slate-400">Chưa cấp phát</span>';
+                        return '<tr class="hover:bg-slate-50">' +
+                          '<td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">' + escapeHtml(it.sku || '-') + '</td>' +
+                          '<td class="px-4 py-3"><div class="font-semibold text-slate-900">' + escapeHtml(it.itemName || '-') + '</div>' + (it.note ? '<div class="text-[11px] text-slate-400">' + escapeHtml(it.note) + '</div>' : '') + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-right"><span class="font-bold ' + (isLow ? 'text-rose-600' : 'text-blue-700') + '">' + escapeHtml(it.quantity) + '</span> <span class="text-slate-500">' + escapeHtml(it.unit || '') + '</span><div class="text-[10px] text-slate-400">Tối thiểu: ' + escapeHtml(it.minStock) + '</div></td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-right font-semibold text-amber-700">' + st.issuedTotal + ' ' + escapeHtml(it.unit || '') + '</td>' +
+                          '<td class="px-4 py-3">' + lastText + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap">' + (isLow ? '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Sắp hết</span>' : '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Đủ</span>') + '</td>' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-right">' +
+                            '<div class="inline-flex items-center gap-1">' +
+                              '<button type="button" data-inv-tx-item="' + escapeHtml(it.id) + '" data-mode="out" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium">Cấp phát</button>' +
+                              '<button type="button" data-inv-tx-item="' + escapeHtml(it.id) + '" data-mode="in" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">+Nhập</button>' +
+                              '<button type="button" data-inv-edit-item="' + escapeHtml(it.id) + '" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 font-medium">Sửa</button>' +
+                              '<button type="button" data-inv-del-item="' + escapeHtml(it.id) + '" class="px-2 py-1 rounded hover:bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                            '</div>' +
+                          '</td>' +
+                        '</tr>';
+                      }).join('') +
+                    '</tbody>' +
+                  '</table></div>' +
+                '</div>' +
+                '<div class="md:hidden space-y-3">' +
+                  filteredItems.map(function (it) {
+                    const st = ov.perItem[it.id] || { issuedTotal: 0, lastIssuedAt: '', lastRecipient: '', lastIssuedQty: 0 };
+                    const isLow = Number(it.quantity) <= Number(it.minStock);
+                    return '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2 text-xs">' +
+                      '<div class="flex items-start justify-between gap-2"><div><div class="font-bold text-slate-900">' + escapeHtml(it.itemName) + '</div><div class="text-[11px] text-slate-400">Mã: ' + escapeHtml(it.sku) + '</div></div>' + (isLow ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Sắp hết</span>' : '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Đủ</span>') + '</div>' +
+                      '<div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 rounded-lg p-2.5">' +
+                        '<div>Tồn Kho tổng: <strong class="text-blue-700">' + escapeHtml(it.quantity) + ' ' + escapeHtml(it.unit) + '</strong></div>' +
+                        '<div>Đã cấp phát: <strong class="text-amber-700">' + st.issuedTotal + ' ' + escapeHtml(it.unit) + '</strong></div>' +
+                      '</div>' +
+                      (st.lastIssuedAt ? '<div class="text-[11px] text-slate-500">Gần nhất: <strong>' + escapeHtml(st.lastRecipient) + '</strong> (-' + st.lastIssuedQty + ' ' + escapeHtml(it.unit) + ') · ' + escapeHtml(formatDateVN(st.lastIssuedAt.slice(0, 10))) + '</div>' : '') +
+                      '<div class="pt-2 border-t border-slate-100 flex flex-wrap justify-end gap-1.5">' +
+                        '<button type="button" data-inv-tx-item="' + escapeHtml(it.id) + '" data-mode="out" class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-medium">Cấp phát</button>' +
+                        '<button type="button" data-inv-tx-item="' + escapeHtml(it.id) + '" data-mode="in" class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">+Nhập</button>' +
+                        '<button type="button" data-inv-edit-item="' + escapeHtml(it.id) + '" class="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-medium">Sửa</button>' +
+                        '<button type="button" data-inv-del-item="' + escapeHtml(it.id) + '" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
+                      '</div>' +
+                    '</div>';
+                  }).join('') +
+                '</div>');
+        } else if (tab === 'issue') {
+          const tFilter = state.inventoryLogTypeFilter || 'ALL';
+          const rFilter = state.inventoryLogRecipientFilter || 'ALL';
+          const q = (state.searchQuery || '').trim().toLowerCase();
+          const recSet = {};
+          logs.forEach(function (l) { if (l.recipient) recSet[l.recipient] = true; });
+          const recList = Object.keys(recSet).sort();
+
+          const filteredLogs = logs.filter(function (l) {
+            if (mFilter !== 'ALL' && extractIsoDateOnly(String(l.date || '')).slice(0, 7) !== mFilter) return false;
+            if (tFilter !== 'ALL' && l.type !== tFilter) return false;
+            if (rFilter !== 'ALL' && l.recipient !== rFilter) return false;
+            if (q) {
+              return (String(l.itemName || '') + ' ' + String(l.itemSku || '') + ' ' + String(l.recipient || '') + ' ' + String(l.personInCharge || '') + ' ' + String(l.note || '')).toLowerCase().indexOf(q) !== -1;
+            }
+            return true;
+          });
+
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex flex-wrap items-center gap-2 flex-1">' +
+                '<input id="inv-search-input" type="text" value="' + escapeHtml(state.searchQuery) + '" placeholder="Tìm vật tư, đầu mối, người nhận..." class="px-3 py-2 text-xs rounded-lg border border-slate-200 min-w-[180px] flex-1 max-w-xs focus:outline-none focus:border-blue-500" />' +
+                '<select id="inv-log-type-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  '<option value="ALL"' + (tFilter === 'ALL' ? ' selected' : '') + '>Tất cả nghiệp vụ</option>' +
+                  '<option value="out"' + (tFilter === 'out' ? ' selected' : '') + '>Cấp phát đầu mối</option>' +
+                  '<option value="in"' + (tFilter === 'in' ? ' selected' : '') + '>Nhập kho tổng</option>' +
+                '</select>' +
+                '<select id="inv-log-rec-filter" class="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                  '<option value="ALL"' + (rFilter === 'ALL' ? ' selected' : '') + '>Mọi đầu mối</option>' +
+                  recList.map(function (r) {
+                    return '<option value="' + escapeHtml(r) + '"' + (rFilter === r ? ' selected' : '') + '>' + escapeHtml(r) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+              '<button id="inv-export-logs-csv" type="button" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">Xuất CSV lịch sử</button>' +
+            '</div>' +
+            (filteredLogs.length === 0
+              ? '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Chưa có lịch sử nhập hoặc cấp phát phù hợp.</div>'
+              : '<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">' +
+                  '<div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs">' +
+                    '<thead><tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">' +
+                      '<th class="px-4 py-3">Thời gian</th><th class="px-3 py-3">Loại</th><th class="px-3 py-3">Vật tư</th><th class="px-3 py-3 text-right">Số lượng</th><th class="px-3 py-3">Đầu mối nhận / Nguồn</th><th class="px-3 py-3">Người nhận / Ghi chú</th><th class="px-3 py-3 text-right">Tồn sau GD</th><th class="px-3 py-3 text-right">Thao tác</th>' +
+                    '</tr></thead>' +
+                    '<tbody class="divide-y divide-slate-100">' +
+                      filteredLogs.map(function (l) {
+                        const isIn = l.type === 'in';
+                        return '<tr class="hover:bg-slate-50">' +
+                          '<td class="px-4 py-3 whitespace-nowrap text-slate-600">' + escapeHtml(fmtLogDateTime(l.date, l.time)) + '</td>' +
+                          '<td class="px-3 py-3 whitespace-nowrap"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ' + (isIn ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200') + '">' + (isIn ? 'Nhập kho' : 'Cấp phát') + '</span></td>' +
+                          '<td class="px-3 py-3"><div class="font-semibold text-slate-900">' + escapeHtml(l.itemName || '-') + '</div><div class="text-[10px] text-slate-400">' + escapeHtml(l.itemSku || '') + '</div></td>' +
+                          '<td class="px-3 py-3 whitespace-nowrap text-right font-bold ' + (isIn ? 'text-emerald-600' : 'text-amber-700') + '">' + (isIn ? '+' : '-') + escapeHtml(l.qty) + ' ' + escapeHtml(l.unit || '') + '</td>' +
+                          '<td class="px-3 py-3 font-medium text-slate-800">' + escapeHtml(l.recipient || '-') + '</td>' +
+                          '<td class="px-3 py-3 text-slate-600 max-w-xs">' + (l.personInCharge ? '<strong>' + escapeHtml(l.personInCharge) + '</strong>' : '') + (l.personInCharge && l.note ? ' · ' : '') + escapeHtml(l.note || (!l.personInCharge ? '-' : '')) + '</td>' +
+                          '<td class="px-3 py-3 whitespace-nowrap text-right font-semibold text-blue-700">' + escapeHtml(l.balanceAfter !== undefined && l.balanceAfter !== '' ? l.balanceAfter : '-') + ' ' + escapeHtml(l.unit || '') + '</td>' +
+                          '<td class="px-3 py-3 whitespace-nowrap text-right"><button type="button" data-inv-del-log="' + escapeHtml(l.id) + '" class="text-rose-600 hover:underline">Xóa</button></td>' +
+                        '</tr>';
+                      }).join('') +
+                    '</tbody>' +
+                  '</table></div>' +
+                '</div>');
+        } else {
+          const recRows = summarizeInventoryByRecipient(logs, mFilter);
+          bodyHtml = '' +
+            '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="text-xs text-slate-600">Tổng hợp vật tư đã cấp phát cho <strong class="text-slate-900">' + recRows.length + '</strong> đầu mối (' + escapeHtml(fmtMonth(mFilter)) + ')</div>' +
+              '<button id="inv-export-rec-csv" type="button" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">Xuất CSV theo đầu mối</button>' +
+            '</div>' +
+            (recRows.length === 0
+              ? '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Chưa có lượt cấp phát nào cho các đầu mối trong kỳ này.</div>'
+              : '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+                  recRows.map(function (g) {
+                    return '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">' +
+                      '<div class="flex items-start justify-between gap-2">' +
+                        '<div><h3 class="text-sm font-bold text-slate-900">' + escapeHtml(g.recipient) + '</h3><p class="text-[11px] text-slate-500 mt-0.5">' + g.txCount + ' lượt cấp phát · Gần nhất: ' + escapeHtml(fmtLogDateTime(g.lastAt.slice(0, 10), g.lastAt.slice(11))) + '</p></div>' +
+                        '<div class="text-right"><div class="text-base font-bold text-amber-700">' + g.totalQty + '</div><div class="text-[10px] text-slate-400">Tổng SL nhận</div></div>' +
+                      '</div>' +
+                      '<div class="border-t border-slate-100 pt-2 space-y-1.5">' +
+                        g.items.map(function (it) {
+                          return '<div class="flex items-center justify-between text-xs bg-slate-50 rounded-lg px-3 py-2">' +
+                            '<div><span class="font-semibold text-slate-800">' + escapeHtml(it.itemName) + '</span> <span class="text-[10px] text-slate-400">(' + escapeHtml(it.itemSku || '-') + ')</span></div>' +
+                            '<div class="text-right"><span class="font-bold text-slate-900">' + it.qty + ' ' + escapeHtml(it.unit || '') + '</span><span class="text-[10px] text-slate-400 ml-1.5">· ' + it.count + ' lần</span></div>' +
+                          '</div>';
+                        }).join('') +
+                      '</div>' +
+                    '</div>';
+                  }).join('') +
+                '</div>');
+        }
+
+        return headerHtml + bodyHtml;
+      }
+
+      function openInventoryTxModal(preselectedItemId, mode) {
+        const items = state.records.inventory || [];
+        if (items.length === 0) {
+          showToast('Kho tổng chưa có vật tư nào. Hãy thêm vật tư trước.', 'warning');
+          return;
+        }
+        const isIn = mode === 'in';
+        const now = new Date();
+        const defDate = now.toISOString().slice(0, 10);
+        const defTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        const selId = preselectedItemId || items[0].id;
+        const staffList = (state.records && Array.isArray(state.records.staff)) ? state.records.staff : [];
+
+        const html = '' +
+          '<form id="inv-tx-form" class="space-y-3">' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Chọn vật tư trong Kho tổng *</label>' +
+              '<select name="itemId" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                items.map(function (it) {
+                  return '<option value="' + escapeHtml(it.id) + '"' + (it.id === selId ? ' selected' : '') + '>' + escapeHtml(it.sku + ' · ' + it.itemName) + ' (Tồn: ' + it.quantity + ' ' + escapeHtml(it.unit || '') + ')</option>';
+                }).join('') +
+              '</select></div>' +
+            '<div class="grid grid-cols-3 gap-2">' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Số lượng *</label><input name="qty" type="number" min="1" value="1" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ngày *</label><input name="date" type="date" value="' + defDate + '" required class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+              '<div><label class="block text-xs font-medium text-slate-700 mb-1">Giờ</label><input name="time" type="time" value="' + defTime + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '</div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">' + (isIn ? 'Nguồn nhập / Nhà cung cấp' : 'Đầu mối nhận cấp phát *') + '</label>' +
+              '<select id="inv-rec-preset" name="recipient_preset" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">' +
+                (isIn
+                  ? '<option value="Kho tổng (Nhập mới)">Kho tổng (Nhập mới)</option><option value="Nhà cung cấp">Nhà cung cấp</option><option value="Thu hồi từ đầu mối">Thu hồi từ đầu mối</option><option value="__custom__">Nhập tên khác...</option>'
+                  : INVENTORY_RECIPIENT_PRESETS.map(function (r) { return '<option value="' + escapeHtml(r) + '">' + escapeHtml(r) + '</option>'; }).join('') + '<option value="__custom__">Nhập đầu mối khác...</option>') +
+              '</select>' +
+              '<input id="inv-rec-custom" name="recipient_custom" type="text" placeholder="Nhập tên đầu mối / đơn vị..." class="hidden mt-2 w-full px-3 py-2 text-xs rounded-lg border border-slate-200" />' +
+            '</div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">' + (isIn ? 'Người nhập kho' : 'Người nhận / Phụ trách') + '</label>' +
+              '<input name="personInCharge" type="text" list="inv-staff-datalist" placeholder="Tên nhân sự nhận hoặc bàn giao..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" />' +
+              '<datalist id="inv-staff-datalist">' + staffList.map(function (s) { return s.fullName ? '<option value="' + escapeHtml(s.fullName) + '"></option>' : ''; }).join('') + '</datalist>' +
+            '</div>' +
+            '<div><label class="block text-xs font-medium text-slate-700 mb-1">Ghi chú / Số phiếu</label><input name="note" type="text" placeholder="VD: Phiếu XK-012, cấp đợt 2..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200" /></div>' +
+            '<div class="pt-3 border-t border-slate-200 flex justify-end gap-2">' +
+              '<button type="button" id="inv-tx-cancel" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700">Hủy</button>' +
+              '<button type="submit" class="px-4 py-2 rounded-lg ' + (isIn ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700') + ' text-white text-xs font-medium">' + (isIn ? 'Xác nhận nhập kho' : 'Xác nhận cấp phát') + '</button>' +
+            '</div>' +
+          '</form>';
+
+        openModal(isIn ? 'Nhập kho tổng' : 'Cấp phát vật tư cho đầu mối', html);
+        const recPreset = document.getElementById('inv-rec-preset');
+        const recCustom = document.getElementById('inv-rec-custom');
+        recPreset.addEventListener('change', function () {
+          if (recPreset.value === '__custom__') { recCustom.classList.remove('hidden'); recCustom.focus(); }
+          else recCustom.classList.add('hidden');
+        });
+        document.getElementById('inv-tx-cancel').addEventListener('click', closeModal);
+        document.getElementById('inv-tx-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const fm = new FormData(e.target);
+          const preset = String(fm.get('recipient_preset') || '');
+          const custom = String(fm.get('recipient_custom') || '').trim();
+          const recipient = preset === '__custom__' ? custom : preset;
+          if (!isIn && !recipient) {
+            showToast('Vui lòng nhập tên đầu mối nhận cấp phát.', 'error');
+            return;
+          }
+          try {
+            const actorName = (state.currentUser && (state.currentUser.name || state.currentUser.email)) || 'Ân';
+            const res = applyInventoryTransaction(state.records.inventory || [], state.inventoryLogs || [], {
+              itemId: String(fm.get('itemId') || ''),
+              type: isIn ? 'in' : 'out',
+              qty: Number(fm.get('qty')) || 0,
+              date: String(fm.get('date') || defDate),
+              time: String(fm.get('time') || defTime),
+              recipient: recipient || (isIn ? 'Kho tổng' : 'Chưa rõ'),
+              personInCharge: String(fm.get('personInCharge') || '').trim(),
+              note: String(fm.get('note') || '').trim(),
+              createdBy: actorName
+            });
+            state.records.inventory = res.inventory;
+            state.inventoryLogs = res.logs;
+            saveState();
+            closeModal();
+            render();
+            logActivity(
+              'Quản lý vật chất & Kho',
+              isIn ? 'Nhập kho tổng' : 'Cấp phát đầu mối',
+              res.entry.itemName + ' (' + (isIn ? '+' : '-') + res.entry.qty + ' ' + res.entry.unit + ')',
+              'Đầu mối: ' + res.entry.recipient + ' | Tồn còn lại: ' + res.entry.balanceAfter + ' ' + res.entry.unit + (res.entry.note ? ' | ' + res.entry.note : '')
+            );
+            showToast((isIn ? 'Đã nhập +' : 'Đã cấp phát -') + res.entry.qty + ' ' + res.entry.unit + (isIn ? ' vào Kho tổng.' : ' cho ' + res.entry.recipient + '.'));
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
       }
 
       // --- Render Quản lý Thu Chi Sub-App ---
@@ -3840,6 +4451,11 @@
       }
 
       async function pushToGoogleSheets(silent) {
+        if (isPreviewModeActive()) {
+          updateSyncBadge('idle', 'Chế độ xem thử');
+          if (!silent) showToast('Đang ở chế độ xem thử — không đẩy dữ liệu lên Google Sheets thật.', 'warning');
+          return false;
+        }
         const url = (state.sheetsConfig && state.sheetsConfig.webAppUrl) || '';
         if (!url || url.indexOf('https://') !== 0) {
           if (!silent) showToast('Vui lòng nhập URL Web App hợp lệ bắt đầu bằng https://', 'error');
@@ -3881,6 +4497,11 @@
       }
 
       async function pullFromGoogleSheets(silent) {
+        if (isPreviewModeActive()) {
+          updateSyncBadge('idle', 'Chế độ xem thử');
+          if (!silent) showToast('Đang ở chế độ xem thử — dùng dữ liệu mẫu cục bộ.', 'warning');
+          return false;
+        }
         const url = (state.sheetsConfig && state.sheetsConfig.webAppUrl) || '';
         const sheetId = (state.sheetsConfig && state.sheetsConfig.spreadsheetId) || '';
         if (!url || url.indexOf('https://') !== 0) {
@@ -3902,6 +4523,10 @@
             const coreApps = state.registry.filter(function (a) { return a.isCore; });
             state.registry = coreApps.concat(nextRecords.__customRegistry__);
             delete nextRecords.__customRegistry__;
+          }
+          if (Array.isArray(nextRecords.__inventoryLogs__)) {
+            state.inventoryLogs = nextRecords.__inventoryLogs__;
+            delete nextRecords.__inventoryLogs__;
           }
           if (nextRecords.__financeData__) {
             const fdPull = nextRecords.__financeData__;
@@ -3995,8 +4620,14 @@
         const deniedBox = document.getElementById('auth-denied-box');
         const deniedMsg = document.getElementById('auth-denied-msg');
         const signinBox = document.getElementById('auth-signin-box');
+        const previewBox = document.getElementById('auth-preview-box');
+        const previewBanner = document.getElementById('preview-mode-banner');
+        const previewAllowed = isPreviewHostnameAllowed(window.location && window.location.hostname);
+        const previewActive = isPreviewModeActive();
         const userEmail = state.currentUser ? state.currentUser.email : '';
-        const authorized = isUserAuthorized(userEmail, state.accessList);
+        const authorized = previewActive || isUserAuthorized(userEmail, state.accessList);
+
+        if (previewBanner) previewBanner.classList.toggle('hidden', !previewActive);
 
         if (authorized) {
           gate.classList.add('hidden');
@@ -4005,7 +4636,8 @@
         }
         gate.classList.remove('hidden');
         gate.classList.add('flex');
-        if (userEmail) {
+        if (previewBox) previewBox.classList.toggle('hidden', !previewAllowed);
+        if (userEmail && !previewActive) {
           deniedBox.classList.remove('hidden');
           deniedMsg.textContent = 'Email "' + userEmail + '" chưa được Ân cấp phép hoặc đang bị chặn truy cập.';
           signinBox.classList.add('hidden');
@@ -4022,7 +4654,7 @@
         if (!renderAuthGate()) return;
         const currentEmail = state.currentUser ? state.currentUser.email : '';
         const ownerMode = isOwner(currentEmail);
-        document.getElementById('sidebar-user-email').textContent = currentEmail;
+        document.getElementById('sidebar-user-email').textContent = isPreviewModeActive() ? 'Chế độ xem thử' : currentEmail;
 
         const accessBtn = document.getElementById('nav-access-btn');
         if (accessBtn) accessBtn.classList.toggle('hidden', !ownerMode);
@@ -4069,7 +4701,128 @@
           titleEl.textContent = app ? app.name : 'Ứng dụng con';
           subtitleEl.textContent = app ? app.description : '';
           mobileSubEl.textContent = app ? app.name : '';
-          if (appId === 'finance') {
+          if (appId === 'inventory') {
+            mainView.innerHTML = renderInventoryModule();
+            document.querySelectorAll('[data-inv-tab]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                state.inventoryTab = btn.getAttribute('data-inv-tab');
+                render();
+              });
+            });
+            const invMonthEl = document.getElementById('inv-month-filter');
+            if (invMonthEl) invMonthEl.addEventListener('change', function (e) { state.inventoryLogMonthFilter = e.target.value; render(); });
+            const invQuickIn = document.getElementById('inv-quick-in-btn');
+            if (invQuickIn) invQuickIn.addEventListener('click', function () { openInventoryTxModal(null, 'in'); });
+            const invQuickOut = document.getElementById('inv-quick-out-btn');
+            if (invQuickOut) invQuickOut.addEventListener('click', function () { openInventoryTxModal(null, 'out'); });
+            const invAddItem = document.getElementById('inv-add-item-btn');
+            if (invAddItem && app) invAddItem.addEventListener('click', function () { openRecordModal(app, null); });
+            const invSearch = document.getElementById('inv-search-input');
+            if (invSearch) {
+              invSearch.addEventListener('input', function (e) {
+                state.searchQuery = e.target.value;
+                render();
+                const el = document.getElementById('inv-search-input');
+                if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+              });
+            }
+            const invTypeF = document.getElementById('inv-log-type-filter');
+            if (invTypeF) invTypeF.addEventListener('change', function (e) { state.inventoryLogTypeFilter = e.target.value; render(); });
+            const invRecF = document.getElementById('inv-log-rec-filter');
+            if (invRecF) invRecF.addEventListener('change', function (e) { state.inventoryLogRecipientFilter = e.target.value; render(); });
+
+            document.querySelectorAll('[data-inv-tx-item]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                openInventoryTxModal(btn.getAttribute('data-inv-tx-item'), btn.getAttribute('data-mode'));
+              });
+            });
+            document.querySelectorAll('[data-inv-edit-item]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const it = (state.records.inventory || []).find(function (x) { return x.id === btn.getAttribute('data-inv-edit-item'); });
+                if (it && app) openRecordModal(app, it);
+              });
+            });
+            document.querySelectorAll('[data-inv-del-item]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const iid = btn.getAttribute('data-inv-del-item');
+                openConfirmModal('Xóa vật tư', 'Ân chắc chắn muốn xóa vật tư này khỏi Kho tổng?', function () {
+                  const target = (state.records.inventory || []).find(function (x) { return x.id === iid; });
+                  state.records.inventory = (state.records.inventory || []).filter(function (x) { return x.id !== iid; });
+                  saveState();
+                  render();
+                  if (target) logActivity('Quản lý vật chất & Kho', 'Xóa vật tư', target.itemName, target.sku || '');
+                  showToast('Đã xóa vật tư.');
+                });
+              });
+            });
+            document.querySelectorAll('[data-inv-del-log]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                const lid = btn.getAttribute('data-inv-del-log');
+                openConfirmModal('Xóa dòng lịch sử', 'Xóa dòng nhật ký này (không tự cộng/trừ lại tồn kho)?', function () {
+                  const target = (state.inventoryLogs || []).find(function (x) { return x.id === lid; });
+                  state.inventoryLogs = (state.inventoryLogs || []).filter(function (x) { return x.id !== lid; });
+                  saveState();
+                  render();
+                  if (target) logActivity('Quản lý vật chất & Kho', 'Xóa lịch sử kho', target.itemName + ' (' + target.qty + ')', target.recipient || '');
+                  showToast('Đã xóa dòng lịch sử kho.');
+                });
+              });
+            });
+            const expMaster = document.getElementById('inv-export-master-csv');
+            if (expMaster) {
+              expMaster.addEventListener('click', function () {
+                const ov = computeInventoryOverview(state.records.inventory || [], state.inventoryLogs || [], state.inventoryLogMonthFilter);
+                const rows = (state.records.inventory || []).map(function (it) {
+                  const st = ov.perItem[it.id] || {};
+                  return Object.assign({}, it, { issuedTotal: st.issuedTotal || 0, lastRecipient: st.lastRecipient || '', lastIssuedAt: st.lastIssuedAt || '' });
+                });
+                const fields = [
+                  { key: 'sku', label: 'Mã VT' }, { key: 'itemName', label: 'Tên vật tư' }, { key: 'unit', label: 'ĐVT' },
+                  { key: 'quantity', label: 'Tồn Kho tổng' }, { key: 'minStock', label: 'Mức tối thiểu' },
+                  { key: 'issuedTotal', label: 'Đã cấp phát' }, { key: 'lastRecipient', label: 'Đầu mối gần nhất' },
+                  { key: 'lastIssuedAt', label: 'Thời gian cấp gần nhất' }, { key: 'note', label: 'Ghi chú' }
+                ];
+                downloadTextFile('kho-tong-' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + toCsvString(fields, rows), 'text/csv;charset=utf-8');
+                showToast('Đã xuất CSV Kho tổng.');
+              });
+            }
+            const expLogs = document.getElementById('inv-export-logs-csv');
+            if (expLogs) {
+              expLogs.addEventListener('click', function () {
+                const rows = (state.inventoryLogs || []).map(function (l) {
+                  return Object.assign({}, l, { typeLabel: l.type === 'in' ? 'Nhập kho' : 'Cấp phát' });
+                });
+                const fields = [
+                  { key: 'date', label: 'Ngày' }, { key: 'time', label: 'Giờ' }, { key: 'typeLabel', label: 'Loại GD' },
+                  { key: 'itemSku', label: 'Mã VT' }, { key: 'itemName', label: 'Tên vật tư' }, { key: 'unit', label: 'ĐVT' },
+                  { key: 'qty', label: 'Số lượng' }, { key: 'recipient', label: 'Đầu mối nhận / Nguồn' },
+                  { key: 'personInCharge', label: 'Người nhận' }, { key: 'balanceAfter', label: 'Tồn sau GD' },
+                  { key: 'note', label: 'Ghi chú' }, { key: 'createdBy', label: 'Người lập' }
+                ];
+                downloadTextFile('lich-su-cap-phat-kho-' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + toCsvString(fields, rows), 'text/csv;charset=utf-8');
+                showToast('Đã xuất CSV lịch sử cấp phát.');
+              });
+            }
+            const expRec = document.getElementById('inv-export-rec-csv');
+            if (expRec) {
+              expRec.addEventListener('click', function () {
+                const recRows = summarizeInventoryByRecipient(state.inventoryLogs || [], state.inventoryLogMonthFilter);
+                const flat = [];
+                recRows.forEach(function (g) {
+                  g.items.forEach(function (it) {
+                    flat.push({ recipient: g.recipient, itemSku: it.itemSku, itemName: it.itemName, unit: it.unit, qty: it.qty, count: it.count, lastAt: it.lastAt });
+                  });
+                });
+                const fields = [
+                  { key: 'recipient', label: 'Đầu mối nhận' }, { key: 'itemSku', label: 'Mã VT' }, { key: 'itemName', label: 'Tên vật tư' },
+                  { key: 'unit', label: 'ĐVT' }, { key: 'qty', label: 'Tổng SL đã nhận' }, { key: 'count', label: 'Số lần cấp' },
+                  { key: 'lastAt', label: 'Lần cấp gần nhất' }
+                ];
+                downloadTextFile('cap-phat-theo-dau-moi-' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + toCsvString(fields, flat), 'text/csv;charset=utf-8');
+                showToast('Đã xuất CSV tổng hợp theo đầu mối.');
+              });
+            }
+          } else if (appId === 'finance') {
             mainView.innerHTML = renderFinanceModule();
             document.querySelectorAll('[data-fin-tab]').forEach(function (btn) {
               btn.addEventListener('click', function () {
@@ -4691,6 +5444,8 @@
           exportedAt: new Date().toISOString(),
           registry: state.registry,
           records: state.records,
+          financeData: state.financeData,
+          inventoryLogs: state.inventoryLogs,
           sheetsConfig: state.sheetsConfig
         };
         downloadFile('an-command-center-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(payload, null, 2), 'application/json');
@@ -4777,6 +5532,21 @@
       }
       document.getElementById('auth-switch-btn').addEventListener('click', handleLogout);
       document.getElementById('sidebar-logout-btn').addEventListener('click', handleLogout);
+      const authPreviewBtn = document.getElementById('auth-preview-btn');
+      if (authPreviewBtn) {
+        authPreviewBtn.addEventListener('click', function () {
+          if (!isPreviewHostnameAllowed(window.location && window.location.hostname)) return;
+          state.currentUser = { email: OWNER_EMAIL, name: 'Xem trước giao diện', isPreview: true };
+          state.activeNav = 'dashboard';
+          render();
+          updateSyncBadge('idle', 'Chế độ xem thử');
+          showToast('Đã vào chế độ xem thử (không ghi đè Google Sheets).', 'warning');
+        });
+      }
+      const exitPreviewBtn = document.getElementById('exit-preview-btn');
+      if (exitPreviewBtn) {
+        exitPreviewBtn.addEventListener('click', handleLogout);
+      }
 
       const topSyncBtn = document.getElementById('topbar-sync-btn');
       if (topSyncBtn) {
