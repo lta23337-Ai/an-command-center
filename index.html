@@ -76,6 +76,10 @@
       </div>
     </div>
     <div class="flex items-center gap-1.5">
+      <button id="mobile-notif-btn" type="button" title="Thông báo & Nhắc việc" class="relative inline-flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-medium p-1.5 rounded-lg transition">
+        <i data-lucide="bell" class="w-4 h-4"></i>
+        <span id="mobile-notif-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+      </button>
       <button id="mobile-sync-btn" type="button" title="Đồng bộ ngay" class="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-medium px-2.5 py-1.5 rounded-lg transition">
         <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
       </button>
@@ -176,6 +180,11 @@
         <p id="page-subtitle" class="text-xs text-slate-500 mt-0.5">Theo dõi toàn bộ hoạt động, nhân sự và vật tư từ một màn hình.</p>
       </div>
       <div class="flex items-center gap-2.5">
+        <button id="topbar-notif-btn" type="button" title="Trung tâm thông báo & nhắc tiến độ công việc" class="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
+          <i data-lucide="bell" class="w-3.5 h-3.5 text-amber-600"></i>
+          <span>Nhắc việc</span>
+          <span id="topbar-notif-badge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+        </button>
         <button id="topbar-sync-btn" type="button" title="Nhấn để đồng bộ dữ liệu mới nhất từ Google Sheets" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition">
           <span id="topbar-sync-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
           <span id="topbar-sync-label">Sẵn sàng</span>
@@ -1543,6 +1552,114 @@
         });
       }
 
+      function buildTaskNotifications(taskRows, todayIso) {
+        const today = todayIso || new Date().toISOString().slice(0, 10);
+        const todayMs = new Date(today + 'T00:00:00').getTime();
+        const twoDaysMs = todayMs + 2 * 86400000;
+        const overdue = [];
+        const dueToday = [];
+        const dueSoon = [];
+        const pendingReview = [];
+        const uniqueIds = {};
+
+        (taskRows || []).forEach(function (t) {
+          if (!t || t.status === 'Hoàn thành') return;
+          const dOnly = extractIsoDateOnly(t.dueDate);
+          if (t.status === 'Chờ duyệt') {
+            pendingReview.push(t);
+            uniqueIds[t.id] = true;
+          }
+          if (!dOnly) return;
+          const dMs = new Date(dOnly + 'T00:00:00').getTime();
+          if (dOnly < today) {
+            overdue.push(t);
+            uniqueIds[t.id] = true;
+          } else if (dOnly === today) {
+            dueToday.push(t);
+            uniqueIds[t.id] = true;
+          } else if (!isNaN(dMs) && dMs <= twoDaysMs) {
+            dueSoon.push(t);
+            uniqueIds[t.id] = true;
+          }
+        });
+
+        return {
+          overdue: overdue,
+          dueToday: dueToday,
+          dueSoon: dueSoon,
+          pendingReview: pendingReview,
+          totalAlerts: Object.keys(uniqueIds).length
+        };
+      }
+
+      function findStaffEmail(assigneeName, accessList, staffRows) {
+        const target = String(assigneeName || '').trim().toLowerCase();
+        if (!target) return '';
+        const emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+        const aclMatch = (accessList || []).find(function (u) {
+          return u && u.email && String(u.name || '').trim().toLowerCase() === target;
+        });
+        if (aclMatch) return String(aclMatch.email).trim();
+        const staffMatch = (staffRows || []).find(function (s) {
+          return s && String(s.fullName || '').trim().toLowerCase() === target;
+        });
+        if (staffMatch && staffMatch.contact) {
+          const m = String(staffMatch.contact).match(emailRe);
+          if (m) return m[0];
+        }
+        return '';
+      }
+
+      function buildStaffReminderText(task) {
+        if (!task) return '';
+        const prog = getTaskProgress(task);
+        const due = task.dueDate ? formatDueDateTimeVN(task.dueDate) : 'Chưa đặt hạn';
+        const lines = [
+          'Chào ' + (task.assignee || 'anh/chị') + ',',
+          'Nhắc tiến độ công việc: "' + (task.title || '') + '"',
+          '- Hạn chót: ' + due,
+          '- Trạng thái hiện tại: ' + (task.status || 'Chờ xử lý') + ' (' + prog + '%)'
+        ];
+        if (task.progressNote) lines.push('- Ghi chú gần nhất: ' + task.progressNote);
+        lines.push('Nhờ ' + (task.assignee || 'anh/chị') + ' cập nhật tiến độ trên ứng dụng Điều hành nhiệm vụ giúp Ân nhé. Cảm ơn.');
+        return lines.join('\n');
+      }
+
+      function buildOwnerDigestText(notif, todayIso) {
+        const today = todayIso || new Date().toISOString().slice(0, 10);
+        const parts = today.split('-');
+        const vnToday = parts.length === 3 ? (parts[2] + '/' + parts[1] + '/' + parts[0]) : today;
+        const lines = ['NHẮC NHỞ TIẾN ĐỘ CÔNG VIỆC - NGÀY ' + vnToday];
+        if (notif.overdue.length > 0) {
+          lines.push('', '1. Trễ hạn (' + notif.overdue.length + ' việc):');
+          notif.overdue.forEach(function (t) {
+            lines.push('- ' + t.title + ' | Phụ trách: ' + (t.assignee || '-') + ' | Hạn: ' + formatDueDateTimeVN(t.dueDate) + ' | ' + getTaskProgress(t) + '%');
+          });
+        }
+        if (notif.dueToday.length > 0) {
+          lines.push('', '2. Đến hạn hôm nay (' + notif.dueToday.length + ' việc):');
+          notif.dueToday.forEach(function (t) {
+            lines.push('- ' + t.title + ' | Phụ trách: ' + (t.assignee || '-') + ' | Hạn: ' + formatDueDateTimeVN(t.dueDate) + ' | ' + getTaskProgress(t) + '%');
+          });
+        }
+        if (notif.dueSoon.length > 0) {
+          lines.push('', '3. Sắp đến hạn trong 48 giờ (' + notif.dueSoon.length + ' việc):');
+          notif.dueSoon.forEach(function (t) {
+            lines.push('- ' + t.title + ' | Phụ trách: ' + (t.assignee || '-') + ' | Hạn: ' + formatDueDateTimeVN(t.dueDate) + ' | ' + getTaskProgress(t) + '%');
+          });
+        }
+        if (notif.pendingReview.length > 0) {
+          lines.push('', '4. Chờ Ân duyệt (' + notif.pendingReview.length + ' việc):');
+          notif.pendingReview.forEach(function (t) {
+            lines.push('- ' + t.title + ' | Phụ trách: ' + (t.assignee || '-') + ' | ' + getTaskProgress(t) + '%');
+          });
+        }
+        if (notif.totalAlerts === 0) {
+          lines.push('', 'Hiện không có công việc nào trễ hạn hoặc sắp đến hạn.');
+        }
+        return lines.join('\n');
+      }
+
       function getWeekRange(refDateStr) {
         const base = refDateStr ? new Date(refDateStr + 'T00:00:00') : new Date();
         const day = base.getDay();
@@ -1998,6 +2115,7 @@
           ? '<div class="flex items-center gap-2">' +
               '<button id="tasks-view-list-btn" type="button" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (state.tasksViewMode !== 'by_staff' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50') + '">Danh sách nhiệm vụ</button>' +
               '<button id="tasks-view-staff-btn" type="button" class="px-3.5 py-2 rounded-lg text-xs font-medium transition ' + (state.tasksViewMode === 'by_staff' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50') + '">Theo dõi theo nhân sự</button>' +
+              '<button id="tasks-open-notif-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition ml-auto">Nhắc tiến độ &amp; Gửi thông báo</button>' +
             '</div>'
           : '';
 
@@ -2069,7 +2187,10 @@
                               '</div>' +
                               '<div class="flex items-center justify-between gap-2 text-[11px] text-slate-500">' +
                                 '<span class="' + (isLate ? 'text-rose-600 font-semibold' : '') + '">Hạn: ' + escapeHtml(formatDueDateTimeVN(t.dueDate)) + (isLate ? ' (Trễ)' : '') + '</span>' +
-                                '<button type="button" data-task-progress="' + escapeHtml(t.id) + '" class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium shrink-0">Cập nhật (' + prog + '%)</button>' +
+                                '<div class="flex items-center gap-1 shrink-0">' +
+                                  (t.status !== 'Hoàn thành' ? '<button type="button" data-task-remind="' + escapeHtml(t.id) + '" class="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium">Nhắc</button>' : '') +
+                                  '<button type="button" data-task-progress="' + escapeHtml(t.id) + '" class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium">Cập nhật (' + prog + '%)</button>' +
+                                '</div>' +
                               '</div>' +
                               '<div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">' +
                                 '<div class="h-full rounded-full ' + (prog >= 100 ? 'bg-emerald-500' : (isLate ? 'bg-rose-500' : 'bg-blue-600')) + '" style="width:' + prog + '%"></div>' +
@@ -2153,6 +2274,7 @@
                             ? '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="in" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">+Nhập</button>' +
                               '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="out" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium">-Xuất</button>'
                             : '') +
+                          (app.id === 'tasks' && row.status !== 'Hoàn thành' ? '<button type="button" data-task-remind="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium">Nhắc</button>' : '') +
                           (app.id === 'tasks' ? '<button type="button" data-task-progress="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium">Tiến độ</button>' : '') +
                           '<button type="button" data-edit-record="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 font-medium">Sửa</button>' +
                           '<button type="button" data-del-record="' + escapeHtml(row.id) + '" class="px-2 py-1 rounded hover:bg-rose-50 text-rose-600 font-medium">Xóa</button>' +
@@ -2182,6 +2304,7 @@
                     ? '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="in" class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">+Nhập</button>' +
                       '<button type="button" data-inv-adjust="' + escapeHtml(row.id) + '" data-mode="out" class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-medium">-Xuất</button>'
                     : '') +
+                  (app.id === 'tasks' && row.status !== 'Hoàn thành' ? '<button type="button" data-task-remind="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-medium">Nhắc</button>' : '') +
                   (app.id === 'tasks' ? '<button type="button" data-task-progress="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-blue-50 text-blue-700 font-medium">Tiến độ</button>' : '') +
                   (app.id === 'staff' ? '<button type="button" data-staff-tasks="' + escapeHtml(row.fullName || '') + '" class="px-2.5 py-1 rounded bg-blue-50 text-blue-700 font-medium">Xem việc</button>' : '') +
                   '<button type="button" data-edit-record="' + escapeHtml(row.id) + '" class="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-medium">Sửa</button>' +
@@ -3676,9 +3799,35 @@
           '      });',
           '      return ContentService.createTextOutput(JSON.stringify({ ok: true, updatedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);',
           '    }',
+          '    if (payload.action === "send_reminder") {',
+          '      if (!payload.to || !payload.subject || !payload.body) {',
+          '        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "Thiếu thông tin email" })).setMimeType(ContentService.MimeType.JSON);',
+          '      }',
+          '      MailApp.sendEmail({ to: String(payload.to), subject: String(payload.subject), body: String(payload.body) });',
+          '      return ContentService.createTextOutput(JSON.stringify({ ok: true, sentTo: payload.to })).setMimeType(ContentService.MimeType.JSON);',
+          '    }',
           '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "Unsupported action" })).setMimeType(ContentService.MimeType.JSON);',
           '  } catch (err) {',
           '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) })).setMimeType(ContentService.MimeType.JSON);',
+          '  }',
+          '}',
+          '',
+          'function sendDailyTaskDigest() {',
+          '  var ownerEmail = "' + OWNER_EMAIL + '";',
+          '  var ss = SpreadsheetApp.getActiveSpreadsheet();',
+          '  var sh = ss.getSheetByName("Điều hành nhiệm vụ");',
+          '  if (!sh) return;',
+          '  var rows = sh.getDataRange().getValues().slice(1);',
+          '  var today = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "yyyy-MM-dd");',
+          '  var alerts = [];',
+          '  rows.forEach(function(r) {',
+          '    var title = r[0], assignee = r[1], due = r[3], status = r[4], prog = r[5];',
+          '    if (String(status) === "Hoàn thành") return;',
+          '    var dueStr = due instanceof Date ? Utilities.formatDate(due, "Asia/Ho_Chi_Minh", "yyyy-MM-dd") : String(due || "").slice(0, 10);',
+          '    if (dueStr && dueStr <= today) alerts.push("- " + title + " | " + assignee + " | Hạn: " + dueStr + " | " + (prog || 0) + "% (" + status + ")");',
+          '  });',
+          '  if (alerts.length > 0) {',
+          '    MailApp.sendEmail({ to: ownerEmail, subject: "[Nhắc việc] " + alerts.length + " công việc cần chú ý hôm nay", body: alerts.join("\n") });',
           '  }',
           '}',
           '',
@@ -4192,6 +4341,198 @@
           const diffTxt = isEdit ? diffRecordChanges(app.fields, existingRecord, record) : app.fields.map(function(f){return f.label + ': ' + (record[f.key] || '-');}).slice(0,3).join(' | ');
           logActivity(app.name, isEdit ? 'Chỉnh sửa' : 'Thêm mới', (isEdit ? 'Sửa bản ghi: ' : 'Thêm bản ghi: ') + (record[app.fields[0].key] || record.id), diffTxt);
           showToast(isEdit ? 'Đã cập nhật bản ghi.' : 'Đã thêm bản ghi mới.');
+        });
+      }
+
+      function updateNotifBadges() {
+        const notif = buildTaskNotifications((state.records && state.records.tasks) || []);
+        const count = notif.totalAlerts;
+        ['topbar-notif-badge', 'mobile-notif-badge'].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.textContent = count > 99 ? '99+' : String(count);
+          el.classList.toggle('hidden', count <= 0);
+        });
+      }
+
+      async function sendReminderEmail(toEmail, subject, bodyText) {
+        if (isPreviewModeActive()) {
+          showToast('Chế độ xem thử: không gửi email thật. Hãy sao chép nội dung để kiểm tra.', 'warning');
+          return false;
+        }
+        const url = (state.sheetsConfig && state.sheetsConfig.webAppUrl) || '';
+        if (!url || url.indexOf('https://') !== 0) {
+          showToast('Chưa cấu hình URL Google Apps Script.', 'error');
+          return false;
+        }
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'send_reminder',
+              spreadsheetId: (state.sheetsConfig && state.sheetsConfig.spreadsheetId) || '',
+              to: toEmail,
+              subject: subject,
+              body: bodyText
+            })
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (!data || !data.ok) {
+            throw new Error((data && data.error) || 'Cần cập nhật lại mã Google Apps Script để bật gửi email.');
+          }
+          return true;
+        } catch (err) {
+          showToast('Chưa gửi được email: ' + err.message, 'error');
+          return false;
+        }
+      }
+
+      function triggerBrowserNotification(title, body) {
+        if (typeof Notification === 'undefined') {
+          showToast('Trình duyệt này không hỗ trợ thông báo đẩy.', 'warning');
+          return;
+        }
+        if (Notification.permission === 'granted') {
+          try { new Notification(title, { body: body }); } catch (e) {}
+        } else if (Notification.permission !== 'denied') {
+          Notification.requestPermission().then(function (perm) {
+            if (perm === 'granted') {
+              try { new Notification(title, { body: body }); } catch (e) {}
+              showToast('Đã bật thông báo nhắc việc trên trình duyệt.');
+            } else {
+              showToast('Ân đã từ chối quyền thông báo trình duyệt.', 'warning');
+            }
+          });
+        } else {
+          showToast('Quyền thông báo đang bị chặn trong cài đặt trình duyệt.', 'warning');
+        }
+      }
+
+      function openTaskReminderModal(task) {
+        if (!task) return;
+        const guessedEmail = findStaffEmail(task.assignee, state.accessList, state.records.staff);
+        const defaultMsg = buildStaffReminderText(task);
+        const defaultSubject = '[Nhắc việc] ' + (task.title || 'Công việc được giao');
+        const html = '' +
+          '<form id="task-remind-form" class="space-y-3.5 text-xs">' +
+            '<div class="p-3 rounded-lg bg-amber-50 border border-amber-200">' +
+              '<div class="font-bold text-slate-900">' + escapeHtml(task.title || '') + '</div>' +
+              '<div class="text-[11px] text-slate-600 mt-0.5">Phụ trách: <strong>' + escapeHtml(task.assignee || '-') + '</strong> · Hạn: ' + escapeHtml(formatDueDateTimeVN(task.dueDate)) + ' · ' + getTaskProgress(task) + '%</div>' +
+            '</div>' +
+            '<div>' +
+              '<label class="block font-medium text-slate-700 mb-1">Email nhân sự nhận nhắc việc</label>' +
+              '<input id="tr-email" name="email" type="email" value="' + escapeHtml(guessedEmail) + '" placeholder="nhanvien@gmail.com (để trống nếu chỉ gửi Zalo)" class="w-full px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500" />' +
+              (!guessedEmail ? '<p class="text-[11px] text-slate-400 mt-1">Chưa tìm thấy email tự động trong Phân quyền/Nhân sự, Ân có thể nhập tay hoặc sao chép gửi Zalo.</p>' : '') +
+            '</div>' +
+            '<div>' +
+              '<label class="block font-medium text-slate-700 mb-1">Nội dung lời nhắc</label>' +
+              '<textarea id="tr-body" name="body" rows="6" class="w-full px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500">' + escapeHtml(defaultMsg) + '</textarea>' +
+            '</div>' +
+            '<div class="pt-3 border-t border-slate-200 flex flex-wrap justify-between gap-2">' +
+              '<button type="button" id="tr-copy-btn" class="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium text-slate-700">Sao chép gửi Zalo</button>' +
+              '<div class="flex gap-2">' +
+                '<button type="button" id="tr-cancel-btn" class="px-3.5 py-2 rounded-lg border border-slate-200 font-medium text-slate-600">Đóng</button>' +
+                '<button type="submit" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium">Gửi Email nhắc</button>' +
+              '</div>' +
+            '</div>' +
+          '</form>';
+        openModal('Gửi nhắc nhở cho nhân sự', html);
+        document.getElementById('tr-cancel-btn').addEventListener('click', closeModal);
+        document.getElementById('tr-copy-btn').addEventListener('click', function () {
+          const msg = document.getElementById('tr-body').value;
+          copyText(msg, 'Đã sao chép tin nhắn nhắc việc để dán vào Zalo.');
+          logActivity('Điều hành nhiệm vụ', 'Nhắc nhân sự (Zalo)', task.title, 'Nhắc: ' + (task.assignee || '-'));
+        });
+        document.getElementById('task-remind-form').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const email = document.getElementById('tr-email').value.trim();
+          const body = document.getElementById('tr-body').value.trim();
+          if (!email) {
+            showToast('Vui lòng nhập email nhân sự hoặc dùng nút Sao chép gửi Zalo.', 'warning');
+            return;
+          }
+          const ok = await sendReminderEmail(email, defaultSubject, body);
+          if (ok) {
+            logActivity('Điều hành nhiệm vụ', 'Gửi Email nhắc nhân sự', task.title, 'Gửi tới: ' + email);
+            showToast('Đã gửi email nhắc việc tới ' + email + '.');
+            closeModal();
+          }
+        });
+      }
+
+      function openNotificationsModal() {
+        const today = new Date().toISOString().slice(0, 10);
+        const notif = buildTaskNotifications((state.records && state.records.tasks) || [], today);
+        const digestText = buildOwnerDigestText(notif, today);
+
+        const renderSection = function (title, badgeCls, list) {
+          if (!list.length) return '';
+          return '<div class="space-y-2">' +
+            '<div class="flex items-center justify-between"><h4 class="text-xs font-bold text-slate-800">' + escapeHtml(title) + '</h4><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ' + badgeCls + '">' + list.length + '</span></div>' +
+            list.map(function (t) {
+              const prog = getTaskProgress(t);
+              return '<div class="p-3 rounded-lg border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">' +
+                '<div class="min-w-0">' +
+                  '<div class="text-xs font-semibold text-slate-900 truncate">' + escapeHtml(t.title || '') + '</div>' +
+                  '<div class="text-[11px] text-slate-500 mt-0.5">Phụ trách: <strong>' + escapeHtml(t.assignee || '-') + '</strong> · Hạn: ' + escapeHtml(formatDueDateTimeVN(t.dueDate)) + ' · ' + prog + '%</div>' +
+                '</div>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  '<button type="button" data-notif-remind="' + escapeHtml(t.id) + '" class="px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-medium">Nhắc NV</button>' +
+                  '<button type="button" data-notif-prog="' + escapeHtml(t.id) + '" class="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-medium">Tiến độ</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>';
+        };
+
+        const html = '' +
+          '<div class="space-y-4 text-xs">' +
+            '<div class="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">' +
+              '<button id="notif-send-owner-btn" type="button" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium">Gửi Email nhắc cho Ân</button>' +
+              '<button id="notif-copy-digest-btn" type="button" class="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium">Sao chép tóm tắt</button>' +
+              '<button id="notif-browser-btn" type="button" class="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium">Bật thông báo trình duyệt</button>' +
+            '</div>' +
+            (notif.totalAlerts === 0
+              ? '<div class="py-8 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">Tất cả công việc đều đang đúng tiến độ hoặc đã hoàn thành.</div>'
+              : '<div class="space-y-4 max-h-[52vh] overflow-y-auto custom-scrollbar pr-1">' +
+                  renderSection('Công việc trễ hạn', 'bg-rose-50 text-rose-700 border border-rose-200', notif.overdue) +
+                  renderSection('Đến hạn hôm nay', 'bg-amber-50 text-amber-700 border border-amber-200', notif.dueToday) +
+                  renderSection('Sắp đến hạn (48 giờ tới)', 'bg-blue-50 text-blue-700 border border-blue-200', notif.dueSoon) +
+                  renderSection('Chờ Ân duyệt', 'bg-indigo-50 text-indigo-700 border border-indigo-200', notif.pendingReview) +
+                '</div>') +
+            '<div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500 leading-relaxed">' +
+              '<strong>Mẹo tự động mỗi sáng:</strong> Trong mục <em>Đồng bộ Google Sheets</em>, dán bản mã Google Apps Script mới nhất và tạo Trigger hằng ngày (8h00) cho hàm <code>sendDailyTaskDigest</code> để hệ thống tự gửi email nhắc việc về <code>' + escapeHtml(OWNER_EMAIL) + '</code> kể cả khi tắt ứng dụng.' +
+            '</div>' +
+          '</div>';
+
+        openModal('Trung tâm thông báo & nhắc tiến độ (' + notif.totalAlerts + ')', html);
+
+        document.getElementById('notif-copy-digest-btn').addEventListener('click', function () {
+          copyText(digestText, 'Đã sao chép bản tóm tắt nhắc việc.');
+        });
+        document.getElementById('notif-browser-btn').addEventListener('click', function () {
+          triggerBrowserNotification('Nhắc việc Điều hành nhiệm vụ', notif.totalAlerts > 0 ? ('Có ' + notif.totalAlerts + ' công việc cần chú ý hôm nay.') : 'Mọi công việc đang đúng tiến độ.');
+        });
+        document.getElementById('notif-send-owner-btn').addEventListener('click', async function () {
+          const ok = await sendReminderEmail(OWNER_EMAIL, '[Nhắc việc] ' + notif.totalAlerts + ' công việc cần chú ý', digestText);
+          if (ok) {
+            logActivity('Điều hành nhiệm vụ', 'Gửi Email nhắc cho Ân', notif.totalAlerts + ' công việc cần chú ý', 'Gửi tới: ' + OWNER_EMAIL);
+            showToast('Đã gửi email nhắc tiến độ về ' + OWNER_EMAIL + '.');
+          }
+        });
+        document.querySelectorAll('[data-notif-remind]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const t = (state.records.tasks || []).find(function (x) { return x.id === btn.getAttribute('data-notif-remind'); });
+            if (t) openTaskReminderModal(t);
+          });
+        });
+        document.querySelectorAll('[data-notif-prog]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const t = (state.records.tasks || []).find(function (x) { return x.id === btn.getAttribute('data-notif-prog'); });
+            if (t) openTaskProgressModal(t);
+          });
         });
       }
 
@@ -5148,6 +5489,14 @@
           if (tListBtn) tListBtn.addEventListener('click', function () { state.tasksViewMode = 'list'; render(); });
           const tStaffBtn = document.getElementById('tasks-view-staff-btn');
           if (tStaffBtn) tStaffBtn.addEventListener('click', function () { state.tasksViewMode = 'by_staff'; render(); });
+          const tNotifBtn = document.getElementById('tasks-open-notif-btn');
+          if (tNotifBtn) tNotifBtn.addEventListener('click', openNotificationsModal);
+          document.querySelectorAll('[data-task-remind]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const t = (state.records.tasks || []).find(function (x) { return x.id === btn.getAttribute('data-task-remind'); });
+              if (t) openTaskReminderModal(t);
+            });
+          });
           document.querySelectorAll('[data-task-progress]').forEach(function (btn) {
             btn.addEventListener('click', function () {
               const tid = btn.getAttribute('data-task-progress');
@@ -5418,24 +5767,45 @@
           }
         }
 
-
+        updateNotifBadges();
         if (window.lucide) window.lucide.createIcons();
       }
 
-      function fallbackCopy(text) {
+      function fallbackCopy(text, successMsg) {
         const ta = document.createElement('textarea');
         ta.value = text;
+        ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
+        ta.focus();
         ta.select();
         try {
-          document.execCommand('copy');
-          showToast('Đã sao chép mã Google Apps Script.');
+          const ok = document.execCommand('copy');
+          if (ok) {
+            showToast(successMsg || 'Đã sao chép mã Google Apps Script.');
+          } else {
+            showToast('Không thể tự sao chép, vui lòng chọn và copy thủ công.', 'warning');
+          }
         } catch (e) {
           showToast('Không thể tự sao chép, vui lòng chọn và copy thủ công.', 'warning');
         }
         document.body.removeChild(ta);
+      }
+
+      function copyText(text, successMsg) {
+        const msg = successMsg || 'Đã sao chép vào bộ nhớ tạm.';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            showToast(msg);
+          }).catch(function () {
+            fallbackCopy(text, msg);
+          });
+        } else {
+          fallbackCopy(text, msg);
+        }
       }
 
       function exportBackupJson() {
@@ -5548,6 +5918,10 @@
         exitPreviewBtn.addEventListener('click', handleLogout);
       }
 
+      const topNotifBtn = document.getElementById('topbar-notif-btn');
+      if (topNotifBtn) topNotifBtn.addEventListener('click', openNotificationsModal);
+      const mobNotifBtn = document.getElementById('mobile-notif-btn');
+      if (mobNotifBtn) mobNotifBtn.addEventListener('click', openNotificationsModal);
       const topSyncBtn = document.getElementById('topbar-sync-btn');
       if (topSyncBtn) {
         topSyncBtn.addEventListener('click', function () {
