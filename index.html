@@ -3827,7 +3827,7 @@
           '    if (dueStr && dueStr <= today) alerts.push("- " + title + " | " + assignee + " | Hạn: " + dueStr + " | " + (prog || 0) + "% (" + status + ")");',
           '  });',
           '  if (alerts.length > 0) {',
-          '    MailApp.sendEmail({ to: ownerEmail, subject: "[Nhắc việc] " + alerts.length + " công việc cần chú ý hôm nay", body: alerts.join("\n") });',
+          '    MailApp.sendEmail({ to: ownerEmail, subject: "[Nhắc việc] " + alerts.length + " công việc cần chú ý hôm nay", body: alerts.join("\\n") });',
           '  }',
           '}',
           '',
