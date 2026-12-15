@@ -1579,6 +1579,9 @@
 
       function sortTasksByDueDate(rows) {
         return (rows || []).slice().sort(function (a, b) {
+          const aDone = a && a.status === 'Hoàn thành' ? 1 : 0;
+          const bDone = b && b.status === 'Hoàn thành' ? 1 : 0;
+          if (aDone !== bDone) return aDone - bDone;
           return getDueDateTimeTimestamp(a && a.dueDate) - getDueDateTimeTimestamp(b && b.dueDate);
         });
       }
