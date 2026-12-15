@@ -1557,6 +1557,32 @@
         return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
       }
 
+      function getDueDateTimeTimestamp(val) {
+        if (!val || typeof val !== 'string') return Infinity;
+        const s = val.trim();
+        if (!s) return Infinity;
+        if (/^\d{4}-\d{2}-\d{2}T.*Z$/.test(s)) {
+          const dt = new Date(s);
+          return isNaN(dt.getTime()) ? Infinity : dt.getTime();
+        }
+        const mDt = s.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/);
+        if (mDt) {
+          return new Date(Number(mDt[1]), Number(mDt[2]) - 1, Number(mDt[3]), Number(mDt[4]), Number(mDt[5])).getTime();
+        }
+        const mD = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (mD) {
+          return new Date(Number(mD[1]), Number(mD[2]) - 1, Number(mD[3]), 23, 59).getTime();
+        }
+        const dt = new Date(s);
+        return isNaN(dt.getTime()) ? Infinity : dt.getTime();
+      }
+
+      function sortTasksByDueDate(rows) {
+        return (rows || []).slice().sort(function (a, b) {
+          return getDueDateTimeTimestamp(a && a.dueDate) - getDueDateTimeTimestamp(b && b.dueDate);
+        });
+      }
+
       function buildTaskNotifications(taskRows, todayIso) {
         const today = todayIso || (typeof getLocalTodayIso === 'function' ? getLocalTodayIso() : new Date().toISOString().slice(0, 10));
         const todayMs = new Date(today + 'T00:00:00').getTime();
@@ -1596,11 +1622,14 @@
           }
         });
 
-        upcoming.sort(function (a, b) {
-          const da = extractIsoDateOnly(a.dueDate) || '9999-12-31';
-          const db = extractIsoDateOnly(b.dueDate) || '9999-12-31';
-          return da.localeCompare(db);
-        });
+        const byDue = function (a, b) {
+          return getDueDateTimeTimestamp(a && a.dueDate) - getDueDateTimeTimestamp(b && b.dueDate);
+        };
+        overdue.sort(byDue);
+        dueToday.sort(byDue);
+        dueSoon.sort(byDue);
+        pendingReview.sort(byDue);
+        upcoming.sort(byDue);
 
         return {
           overdue: overdue,
@@ -2122,10 +2151,10 @@
         if (!app) return '<div class="bg-white p-6 rounded-xl border border-slate-200 text-sm text-slate-500">Không tìm thấy ứng dụng con.</div>';
 
         const allRows = state.records[app.id] || [];
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getLocalTodayIso();
         const statusField = app.fields.find(function (f) { return f.key === 'status'; });
 
-        const filteredRows = allRows.filter(function (row) {
+        const rawFilteredRows = allRows.filter(function (row) {
           if (state.filterStatus !== 'ALL' && statusField && row[statusField.key] !== state.filterStatus) {
             return false;
           }
@@ -2137,6 +2166,7 @@
           }
           return true;
         });
+        const filteredRows = app.id === 'tasks' ? sortTasksByDueDate(rawFilteredRows) : rawFilteredRows;
 
         const taskModeSwitcher = app.id === 'tasks'
           ? '<div class="flex items-center gap-2">' +
