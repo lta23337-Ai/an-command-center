@@ -1552,24 +1552,35 @@
         });
       }
 
+      function getLocalTodayIso() {
+        const now = new Date();
+        return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      }
+
       function buildTaskNotifications(taskRows, todayIso) {
-        const today = todayIso || new Date().toISOString().slice(0, 10);
+        const today = todayIso || (typeof getLocalTodayIso === 'function' ? getLocalTodayIso() : new Date().toISOString().slice(0, 10));
         const todayMs = new Date(today + 'T00:00:00').getTime();
         const twoDaysMs = todayMs + 2 * 86400000;
         const overdue = [];
         const dueToday = [];
         const dueSoon = [];
         const pendingReview = [];
+        const upcoming = [];
         const uniqueIds = {};
+        let totalActive = 0;
 
         (taskRows || []).forEach(function (t) {
           if (!t || t.status === 'Hoàn thành') return;
+          totalActive++;
           const dOnly = extractIsoDateOnly(t.dueDate);
           if (t.status === 'Chờ duyệt') {
             pendingReview.push(t);
             uniqueIds[t.id] = true;
           }
-          if (!dOnly) return;
+          if (!dOnly) {
+            if (t.status !== 'Chờ duyệt') upcoming.push(t);
+            return;
+          }
           const dMs = new Date(dOnly + 'T00:00:00').getTime();
           if (dOnly < today) {
             overdue.push(t);
@@ -1580,7 +1591,15 @@
           } else if (!isNaN(dMs) && dMs <= twoDaysMs) {
             dueSoon.push(t);
             uniqueIds[t.id] = true;
+          } else if (t.status !== 'Chờ duyệt') {
+            upcoming.push(t);
           }
+        });
+
+        upcoming.sort(function (a, b) {
+          const da = extractIsoDateOnly(a.dueDate) || '9999-12-31';
+          const db = extractIsoDateOnly(b.dueDate) || '9999-12-31';
+          return da.localeCompare(db);
         });
 
         return {
@@ -1588,7 +1607,9 @@
           dueToday: dueToday,
           dueSoon: dueSoon,
           pendingReview: pendingReview,
-          totalAlerts: Object.keys(uniqueIds).length
+          upcoming: upcoming,
+          totalAlerts: Object.keys(uniqueIds).length,
+          totalActive: totalActive
         };
       }
 
@@ -1654,8 +1675,14 @@
             lines.push('- ' + t.title + ' | Phụ trách: ' + (t.assignee || '-') + ' | ' + getTaskProgress(t) + '%');
           });
         }
-        if (notif.totalAlerts === 0) {
-          lines.push('', 'Hiện không có công việc nào trễ hạn hoặc sắp đến hạn.');
+        if (notif.upcoming && notif.upcoming.length > 0) {
+          lines.push('', '5. Đang triển khai / Sắp tới (' + notif.upcoming.length + ' việc):');
+          notif.upcoming.forEach(function (t) {
+            lines.push('- ' + t.title + ' | Phụ trách: ' + (t.assignee || '-') + ' | Hạn: ' + (t.dueDate ? formatDueDateTimeVN(t.dueDate) : 'Chưa đặt hạn') + ' | ' + getTaskProgress(t) + '%');
+          });
+        }
+        if (notif.totalAlerts === 0 && (!notif.upcoming || notif.upcoming.length === 0)) {
+          lines.push('', 'Hiện không có công việc nào đang mở.');
         }
         return lines.join('\n');
       }
@@ -4463,7 +4490,7 @@
       }
 
       function openNotificationsModal() {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getLocalTodayIso();
         const notif = buildTaskNotifications((state.records && state.records.tasks) || [], today);
         const digestText = buildOwnerDigestText(notif, today);
 
@@ -4494,20 +4521,21 @@
               '<button id="notif-copy-digest-btn" type="button" class="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium">Sao chép tóm tắt</button>' +
               '<button id="notif-browser-btn" type="button" class="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium">Bật thông báo trình duyệt</button>' +
             '</div>' +
-            (notif.totalAlerts === 0
-              ? '<div class="py-8 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">Tất cả công việc đều đang đúng tiến độ hoặc đã hoàn thành.</div>'
+            (notif.totalActive === 0
+              ? '<div class="py-8 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">Tất cả công việc đều đã hoàn thành.</div>'
               : '<div class="space-y-4 max-h-[52vh] overflow-y-auto custom-scrollbar pr-1">' +
                   renderSection('Công việc trễ hạn', 'bg-rose-50 text-rose-700 border border-rose-200', notif.overdue) +
                   renderSection('Đến hạn hôm nay', 'bg-amber-50 text-amber-700 border border-amber-200', notif.dueToday) +
                   renderSection('Sắp đến hạn (48 giờ tới)', 'bg-blue-50 text-blue-700 border border-blue-200', notif.dueSoon) +
                   renderSection('Chờ Ân duyệt', 'bg-indigo-50 text-indigo-700 border border-indigo-200', notif.pendingReview) +
+                  renderSection('Đang triển khai / Sắp tới', 'bg-slate-100 text-slate-700 border border-slate-200', notif.upcoming || []) +
                 '</div>') +
             '<div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500 leading-relaxed">' +
               '<strong>Mẹo tự động mỗi sáng:</strong> Trong mục <em>Đồng bộ Google Sheets</em>, dán bản mã Google Apps Script mới nhất và tạo Trigger hằng ngày (8h00) cho hàm <code>sendDailyTaskDigest</code> để hệ thống tự gửi email nhắc việc về <code>' + escapeHtml(OWNER_EMAIL) + '</code> kể cả khi tắt ứng dụng.' +
             '</div>' +
           '</div>';
 
-        openModal('Trung tâm thông báo & nhắc tiến độ (' + notif.totalAlerts + ')', html);
+        openModal('Trung tâm thông báo & nhắc tiến độ (' + notif.totalAlerts + ' cần chú ý · ' + notif.totalActive + ' đang mở)', html);
 
         document.getElementById('notif-copy-digest-btn').addEventListener('click', function () {
           copyText(digestText, 'Đã sao chép bản tóm tắt nhắc việc.');
