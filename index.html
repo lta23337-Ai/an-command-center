@@ -2352,11 +2352,24 @@
             filteredRows.map(function (row) {
               return '<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2">' +
                 app.fields.map(function (f) {
+                  const rawVal = row[f.key];
+                  let valHtml = '';
+                  if (f.key === 'status' || f.key === 'priority') {
+                    valHtml = getStatusBadge(rawVal);
+                  } else if (app.id === 'tasks' && f.key === 'progress') {
+                    const prog = getTaskProgress(row);
+                    valHtml = '<span class="font-semibold ' + (prog >= 100 ? 'text-emerald-600' : 'text-blue-600') + '">' + prog + '%</span>';
+                  } else if (f.type === 'date' || f.type === 'datetime') {
+                    const dOnly = extractIsoDateOnly(rawVal);
+                    const isLate = f.key === 'dueDate' && app.id === 'tasks' && dOnly && dOnly < today && row.status !== 'Hoàn thành';
+                    const disp = (app.id === 'tasks' && f.key === 'dueDate') ? formatDueDateTimeVN(rawVal) : formatDateVN(rawVal);
+                    valHtml = '<span class="' + (isLate ? 'text-rose-600 font-semibold' : 'text-slate-800') + '">' + escapeHtml(disp) + (isLate ? ' (Trễ)' : '') + '</span>';
+                  } else {
+                    valHtml = escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-');
+                  }
                   return '<div class="flex items-start justify-between gap-3 text-xs">' +
                     '<span class="text-slate-400 shrink-0">' + escapeHtml(f.label) + '</span>' +
-                    '<span class="text-slate-800 font-medium text-right">' +
-                      (f.key === 'status' || f.key === 'priority' ? getStatusBadge(row[f.key]) : escapeHtml(row[f.key] || '-')) +
-                    '</span>' +
+                    '<span class="text-slate-800 font-medium text-right">' + valHtml + '</span>' +
                   '</div>';
                 }).join('') +
                 '<div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2 text-xs">' +
@@ -4825,7 +4838,165 @@
       }
 
       // --- Main Render & Event Binding ---
-      const syncRuntime = { isPushing: false, isPulling: false, pendingPush: false, lastPullAtMs: 0, status: 'idle', label: 'Sẵn sàng' };
+      const syncRuntime = { isPushing: false, isPulling: false, pendingPush: false, lastPullAtMs: 0, status: 'idle', label: 'Sẵn sàng', baseSnapshot: null };
+
+      function normalizeMergeKey(row, idKey, caseInsensitive) {
+        if (!row || row[idKey] === undefined || row[idKey] === null) return '';
+        const s = String(row[idKey]).trim();
+        return caseInsensitive ? s.toLowerCase() : s;
+      }
+
+      function stableRowJson(row) {
+        if (!row || typeof row !== 'object') return JSON.stringify(row);
+        const keys = Object.keys(row).sort();
+        const obj = {};
+        keys.forEach(function (k) { obj[k] = row[k] === undefined ? '' : row[k]; });
+        return JSON.stringify(obj);
+      }
+
+      function threeWayMergeList(baseRows, localRows, remoteRows, idKey, caseInsensitive) {
+        const keyField = idKey || 'id';
+        const lRows = Array.isArray(localRows) ? localRows : [];
+        const rRows = Array.isArray(remoteRows) ? remoteRows : [];
+        const hasBase = Array.isArray(baseRows);
+
+        const toMap = function (rows) {
+          const m = {};
+          rows.forEach(function (row) {
+            const k = normalizeMergeKey(row, keyField, caseInsensitive);
+            if (k) m[k] = row;
+          });
+          return m;
+        };
+
+        const remoteMap = toMap(rRows);
+        const localMap = toMap(lRows);
+        const result = rRows.map(function (row) { return Object.assign({}, row); });
+
+        const findIndexByKey = function (k) {
+          for (let i = 0; i < result.length; i++) {
+            if (normalizeMergeKey(result[i], keyField, caseInsensitive) === k) return i;
+          }
+          return -1;
+        };
+
+        if (!hasBase) {
+          lRows.forEach(function (row) {
+            const k = normalizeMergeKey(row, keyField, caseInsensitive);
+            if (!k) return;
+            const idx = findIndexByKey(k);
+            if (idx !== -1) result[idx] = Object.assign({}, row);
+            else result.unshift(Object.assign({}, row));
+          });
+          return result;
+        }
+
+        const baseMap = toMap(baseRows);
+
+        // Apply local deletes and edits relative to baseSnapshot
+        Object.keys(baseMap).forEach(function (k) {
+          if (!(k in localMap)) {
+            const delIdx = findIndexByKey(k);
+            if (delIdx !== -1) result.splice(delIdx, 1);
+          } else if (stableRowJson(localMap[k]) !== stableRowJson(baseMap[k])) {
+            const editIdx = findIndexByKey(k);
+            if (editIdx !== -1) result[editIdx] = Object.assign({}, localMap[k]);
+            else result.unshift(Object.assign({}, localMap[k]));
+          }
+        });
+
+        // Apply local additions (present in local, absent in base)
+        lRows.forEach(function (row) {
+          const k = normalizeMergeKey(row, keyField, caseInsensitive);
+          if (!k || (k in baseMap)) return;
+          const idx = findIndexByKey(k);
+          if (idx !== -1) result[idx] = Object.assign({}, row);
+          else result.unshift(Object.assign({}, row));
+        });
+
+        return result;
+      }
+
+      function cloneArraySafe(arr) {
+        return Array.isArray(arr) ? arr.map(function (x) { return x && typeof x === 'object' ? Object.assign({}, x) : x; }) : [];
+      }
+
+      function captureSyncSnapshot() {
+        const recSnap = {};
+        Object.keys(state.records || {}).forEach(function (k) {
+          recSnap[k] = cloneArraySafe(state.records[k]);
+        });
+        const wd = state.waterData || {};
+        const fd = state.financeData || {};
+        return {
+          customRegistry: cloneArraySafe((state.registry || []).filter(function (a) { return !a.isCore; })),
+          records: recSnap,
+          inventoryLogs: cloneArraySafe(state.inventoryLogs),
+          accessList: cloneArraySafe(state.accessList),
+          waterData: {
+            orders: cloneArraySafe(wd.orders),
+            units: cloneArraySafe(wd.units),
+            bottles: cloneArraySafe(wd.bottles),
+            stockLogs: cloneArraySafe(wd.stockLogs)
+          },
+          financeData: {
+            unitName: fd.unitName || 'Công ty',
+            openingBalance: Number(fd.openingBalance || 0),
+            transactions: cloneArraySafe(fd.transactions)
+          }
+        };
+      }
+
+      function mergeRemoteDataIntoState(data) {
+        const nextRecords = parseSheetsPullPayload(state.registry, data);
+        const base = syncRuntime.baseSnapshot;
+        if (Array.isArray(nextRecords.__customRegistry__)) {
+          const coreApps = state.registry.filter(function (a) { return a.isCore; });
+          const localCustom = state.registry.filter(function (a) { return !a.isCore; });
+          const mergedCustom = threeWayMergeList(base ? base.customRegistry : null, localCustom, nextRecords.__customRegistry__, 'id');
+          state.registry = coreApps.concat(mergedCustom);
+          delete nextRecords.__customRegistry__;
+        }
+        if (Array.isArray(nextRecords.__inventoryLogs__)) {
+          state.inventoryLogs = threeWayMergeList(base ? base.inventoryLogs : null, state.inventoryLogs, nextRecords.__inventoryLogs__, 'id');
+          delete nextRecords.__inventoryLogs__;
+        }
+        if (nextRecords.__financeData__) {
+          const fdPull = nextRecords.__financeData__;
+          const baseFd = base ? base.financeData : null;
+          if (fdPull.unitName !== null && (!baseFd || state.financeData.unitName === baseFd.unitName)) {
+            state.financeData.unitName = fdPull.unitName;
+          }
+          if (fdPull.openingBalance !== null && (!baseFd || Number(state.financeData.openingBalance || 0) === Number(baseFd.openingBalance || 0))) {
+            state.financeData.openingBalance = fdPull.openingBalance;
+          }
+          if (Array.isArray(fdPull.transactions)) {
+            state.financeData.transactions = threeWayMergeList(baseFd ? baseFd.transactions : null, state.financeData.transactions, fdPull.transactions, 'id');
+          }
+          delete nextRecords.__financeData__;
+        }
+        if (nextRecords.__waterData__) {
+          const wd = nextRecords.__waterData__;
+          const baseWd = base ? base.waterData : null;
+          if (Array.isArray(wd.orders)) state.waterData.orders = threeWayMergeList(baseWd ? baseWd.orders : null, state.waterData.orders, wd.orders, 'id');
+          if (Array.isArray(wd.units)) state.waterData.units = threeWayMergeList(baseWd ? baseWd.units : null, state.waterData.units, wd.units, 'id');
+          if (Array.isArray(wd.bottles)) state.waterData.bottles = threeWayMergeList(baseWd ? baseWd.bottles : null, state.waterData.bottles, wd.bottles, 'id');
+          if (Array.isArray(wd.stockLogs)) state.waterData.stockLogs = threeWayMergeList(baseWd ? baseWd.stockLogs : null, state.waterData.stockLogs, wd.stockLogs, 'id');
+          delete nextRecords.__waterData__;
+        }
+        if (Array.isArray(nextRecords.__accessList__)) {
+          state.accessList = threeWayMergeList(base ? base.accessList : null, state.accessList, nextRecords.__accessList__, 'email', true);
+          delete nextRecords.__accessList__;
+        }
+        if (Array.isArray(nextRecords.__auditLogs__)) {
+          state.auditLogs = mergeAuditLogs(state.auditLogs, nextRecords.__auditLogs__);
+          delete nextRecords.__auditLogs__;
+        }
+        Object.keys(nextRecords).forEach(function (appId) {
+          const baseRows = (base && base.records && Array.isArray(base.records[appId])) ? base.records[appId] : null;
+          state.records[appId] = threeWayMergeList(baseRows, state.records[appId] || [], nextRecords[appId], 'id');
+        });
+      }
 
       function updateSyncBadge(status, customLabel) {
         if (status) syncRuntime.status = status;
@@ -4870,8 +5041,23 @@
         syncRuntime.isPushing = true;
         syncRuntime.pendingPush = false;
         updateSyncBadge('syncing', 'Đang đồng bộ...');
-        const payload = buildGoogleSheetsPayload(state.registry, state.records, state.sheetsConfig);
         try {
+          // Pull latest remote snapshot & 3-way merge before overwriting tabs so concurrent edits are preserved
+          const sheetId = (state.sheetsConfig && state.sheetsConfig.spreadsheetId) || '';
+          try {
+            const getUrl = sheetId ? url + (url.indexOf('?') !== -1 ? '&' : '?') + 'spreadsheetId=' + encodeURIComponent(sheetId) + '&_t=' + Date.now() : url;
+            const getRes = await fetch(getUrl, { method: 'GET' });
+            if (getRes.ok) {
+              const remoteData = await getRes.json();
+              if (remoteData && remoteData.ok && Array.isArray(remoteData.modules)) {
+                mergeRemoteDataIntoState(remoteData);
+                saveState();
+              }
+            }
+          } catch (mergeErr) {
+            // Proceed with local push if pre-merge GET temporarily fails
+          }
+          const payload = buildGoogleSheetsPayload(state.registry, state.records, state.sheetsConfig);
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -4880,6 +5066,8 @@
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const nowTime = new Date().toLocaleTimeString('vi-VN');
           state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
+          syncRuntime.baseSnapshot = captureSyncSnapshot();
+          syncRuntime.lastPullAtMs = Date.now();
           saveState();
           syncRuntime.isPushing = false;
           updateSyncBadge('synced', 'Đã đồng bộ ' + nowTime);
@@ -4959,6 +5147,7 @@
           const nowTime = new Date().toLocaleTimeString('vi-VN');
           state.sheetsConfig.lastSyncAt = new Date().toLocaleString('vi-VN');
           syncRuntime.lastPullAtMs = Date.now();
+          syncRuntime.baseSnapshot = captureSyncSnapshot();
           saveState();
           syncRuntime.isPulling = false;
           updateSyncBadge('synced', 'Đã đồng bộ ' + nowTime);
