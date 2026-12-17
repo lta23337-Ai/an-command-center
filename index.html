@@ -1102,10 +1102,10 @@
           return {
             id: app.id,
             sheetName: app.name,
-            headers: app.fields.map(function (f) { return f.label; }),
-            keys: app.fields.map(function (f) { return f.key; }),
+            headers: app.fields.map(function (f) { return f.label; }).concat(['ID']),
+            keys: app.fields.map(function (f) { return f.key; }).concat(['id']),
             rows: (records[app.id] || []).map(function (row) {
-              return app.fields.map(function (f) { return row[f.key] !== undefined && row[f.key] !== null ? row[f.key] : ''; });
+              return app.fields.map(function (f) { return row[f.key] !== undefined && row[f.key] !== null ? row[f.key] : ''; }).concat([row.id || '']);
             })
           };
         });
@@ -1233,8 +1233,11 @@
         payload.modules.forEach(function (mod) {
           const app = effectiveRegistry.find(function (a) { return !a.isWaterApp && !a.isFinanceApp && (a.id === mod.id || a.name === mod.sheetName); });
           if (!app || !Array.isArray(mod.rows)) return;
+          const headers = Array.isArray(mod.headers) ? mod.headers : [];
+          const idColIdx = headers.findIndex(function (h) { return String(h || '').trim().toUpperCase() === 'ID'; });
           nextRecords[app.id] = mod.rows.map(function (rowArr, idx) {
-            const obj = { id: 'gs-' + app.id + '-' + Date.now() + '-' + idx };
+            const rawId = idColIdx !== -1 ? String(rowArr[idColIdx] || '').trim() : '';
+            const obj = { id: rawId || ('gs-' + app.id + '-row-' + idx) };
             app.fields.forEach(function (f, colIdx) {
               let val = rowArr[colIdx] !== undefined && rowArr[colIdx] !== null ? rowArr[colIdx] : '';
               if (f.type === 'number') val = Number(val) || 0;
@@ -4993,8 +4996,21 @@
           delete nextRecords.__auditLogs__;
         }
         Object.keys(nextRecords).forEach(function (appId) {
+          const mod = Array.isArray(data.modules) ? data.modules.find(function (m) {
+            const app = state.registry.find(function (a) { return a.id === appId; });
+            return app && (m.id === app.id || m.sheetName === app.name);
+          }) : null;
+          const hasIdCol = mod && Array.isArray(mod.headers) && mod.headers.some(function (h) { return String(h || '').trim().toUpperCase() === 'ID'; });
+          const remoteRows = nextRecords[appId] || [];
+          const remoteHasPersistentIds = hasIdCol && remoteRows.every(function (r) { return r && r.id && !/^gs-[a-zA-Z0-9_-]+-row-\d+$/.test(String(r.id)); });
+          if (!remoteHasPersistentIds) {
+            // Sheet chưa có cột ID cố định: giữ nguyên bản cục bộ để lần đẩy này ghi cột ID, tránh nhân đôi dòng
+            if (Array.isArray(state.records[appId]) && state.records[appId].length > 0) return;
+            state.records[appId] = remoteRows;
+            return;
+          }
           const baseRows = (base && base.records && Array.isArray(base.records[appId])) ? base.records[appId] : null;
-          state.records[appId] = threeWayMergeList(baseRows, state.records[appId] || [], nextRecords[appId], 'id');
+          state.records[appId] = threeWayMergeList(baseRows, state.records[appId] || [], remoteRows, 'id');
         });
       }
 
