@@ -2321,6 +2321,9 @@
                         if (false) {
                           return '<td class="px-4 py-3 whitespace-nowrap text-rose-600 font-semibold">' + escapeHtml(rawVal) + ' (Trễ)</td>';
                         }
+                        if (app.id === 'tasks' && f.key === 'title') {
+                          return '<td data-task-dblclick-edit="' + escapeHtml(row.id) + '" title="Nhấp đôi để xem &amp; điều chỉnh nội dung, tiến độ" class="px-4 py-3 text-slate-800 font-medium max-w-xs truncate cursor-pointer hover:text-blue-700 transition">' + escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-') + '</td>';
+                        }
                         return '<td class="px-4 py-3 text-slate-700 max-w-xs truncate">' + escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-') + '</td>';
                       }).join('') +
                       (app.id === 'staff' ? '<td class="px-4 py-3 whitespace-nowrap"><button type="button" data-staff-tasks="' + escapeHtml(row.fullName || '') + '" class="font-medium text-blue-600 hover:underline">' + staffTaskCount + ' việc</button></td>' : '') +
@@ -2367,6 +2370,8 @@
                     const isLate = f.key === 'dueDate' && app.id === 'tasks' && dOnly && dOnly < today && row.status !== 'Hoàn thành';
                     const disp = (app.id === 'tasks' && f.key === 'dueDate') ? formatDueDateTimeVN(rawVal) : formatDateVN(rawVal);
                     valHtml = '<span class="' + (isLate ? 'text-rose-600 font-semibold' : 'text-slate-800') + '">' + escapeHtml(disp) + (isLate ? ' (Trễ)' : '') + '</span>';
+                  } else if (app.id === 'tasks' && f.key === 'title') {
+                    valHtml = '<span data-task-dblclick-edit="' + escapeHtml(row.id) + '" title="Nhấp đôi để xem &amp; điều chỉnh nội dung, tiến độ" class="cursor-pointer hover:text-blue-700 transition">' + escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-') + '</span>';
                   } else {
                     valHtml = escapeHtml(rawVal !== undefined && rawVal !== '' ? rawVal : '-');
                   }
@@ -4341,6 +4346,25 @@
                   '</select>' +
                 '</div>';
               }
+              if (app.id === 'tasks' && f.key === 'title') {
+                return '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
+                  '<textarea name="title" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500"' + (f.required ? ' required' : '') + '>' + escapeHtml(val !== undefined && val !== null ? val : '') + '</textarea>' +
+                '</div>';
+              }
+              if (app.id === 'tasks' && f.key === 'progress') {
+                const pVal = Math.max(0, Math.min(100, Number(val) || 0));
+                return '<div>' +
+                  '<div class="flex items-center justify-between mb-1"><label class="block text-xs font-medium text-slate-700">' + escapeHtml(f.label) + '</label><span id="rec-prog-val" class="text-xs font-bold text-blue-600">' + pVal + '%</span></div>' +
+                  '<input id="rec-prog-slider" name="progress" type="range" min="0" max="100" step="5" value="' + pVal + '" class="w-full accent-blue-600" />' +
+                '</div>';
+              }
+              if (app.id === 'tasks' && f.key === 'progressNote') {
+                return '<div>' +
+                  '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + '</label>' +
+                  '<textarea name="progressNote" rows="4" placeholder="Nhập chi tiết nội dung, tiến độ, vướng mắc..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500">' + escapeHtml(val !== undefined && val !== null ? val : '') + '</textarea>' +
+                '</div>';
+              }
               return '<div>' +
                 '<label class="block text-xs font-medium text-slate-700 mb-1">' + escapeHtml(f.label) + (f.required ? ' *' : '') + '</label>' +
                 '<input name="' + escapeHtml(f.key) + '" type="' + escapeHtml(f.type) + '" value="' + escapeHtml(val !== undefined ? val : '') + '" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-blue-500"' + (f.required ? ' required' : '') + ' />' +
@@ -4351,7 +4375,17 @@
               '<button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">' + (isEdit ? 'Cập nhật' : 'Lưu bản ghi') + '</button>' +
             '</div>' +
           '</form>';
-        openModal((isEdit ? 'Chỉnh sửa — ' : 'Thêm mới — ') + app.name, html);
+        openModal((isEdit ? 'Chi tiết & Chỉnh sửa — ' : 'Thêm mới — ') + app.name, html);
+        const recProgSlider = document.getElementById('rec-prog-slider');
+        const recProgVal = document.getElementById('rec-prog-val');
+        if (recProgSlider && recProgVal) {
+          recProgSlider.addEventListener('input', function () {
+            const p = Number(recProgSlider.value) || 0;
+            recProgVal.textContent = p + '%';
+            const statusSel = document.querySelector('#record-form select[name="status"]');
+            if (statusSel && p >= 100) statusSel.value = 'Hoàn thành';
+          });
+        }
         const asSel = document.getElementById('task-assignee-select');
         const asCus = document.getElementById('task-assignee-custom');
         if (asSel && asCus) {
@@ -5761,6 +5795,13 @@
             btn.addEventListener('click', function () {
               const t = (state.records.tasks || []).find(function (x) { return x.id === btn.getAttribute('data-task-remind'); });
               if (t) openTaskReminderModal(t);
+            });
+          });
+          document.querySelectorAll('[data-task-dblclick-edit]').forEach(function (el) {
+            el.addEventListener('dblclick', function () {
+              const recId = el.getAttribute('data-task-dblclick-edit');
+              const rec = (state.records.tasks || []).find(function (r) { return r.id === recId; });
+              if (rec) openRecordModal(app, rec);
             });
           });
           document.querySelectorAll('[data-task-progress]').forEach(function (btn) {
